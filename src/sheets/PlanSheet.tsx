@@ -5,7 +5,7 @@ import type { FomodChoices } from '../../shared/fomod';
 import { FomodWizard } from './FomodWizard';
 import { LayoutWizard } from './LayoutPicker';
 import { NexusChecklist } from './NexusChecklist';
-import { api } from '../api';
+import { api, bridge } from '../api';
 import { bytes, plural, SOURCE_LABEL, speed } from '../format';
 import { useActive, useUI } from '../store';
 import { ModIcon, Modal, SegmentBar, SevIcon, Spinner, StatusChip, Switch } from '../components/ui';
@@ -25,7 +25,7 @@ export function PlanSheet() {
     );
   }
   if (!plan) return null;
-  return <PlanView plan={plan} onClose={close} />;
+  return <PlanView key={plan.id} plan={plan} onClose={close} />;
 }
 
 function PlanView({ plan, onClose }: { plan: InstallPlan; onClose: () => void }) {
@@ -35,6 +35,7 @@ function PlanView({ plan, onClose }: { plan: InstallPlan; onClose: () => void })
   const [force, setForce] = useState(false);
   const [busy, setBusy] = useState(false);
   const errors = plan.issues.filter((i) => i.severity === 'error');
+  const blocked = errors.some((i) => i.code === 'local-input');
   const others = plan.issues.filter((i) => i.severity !== 'error');
   const titles = new Map<string, string>([
     ...[...plan.install, ...plan.update].map((i) => [i.key, i.title] as const),
@@ -101,7 +102,7 @@ function PlanView({ plan, onClose }: { plan: InstallPlan; onClose: () => void })
       onClose={busy ? () => undefined : onClose}
       foot={
         <>
-          {!plan.ok && (
+          {!plan.ok && !blocked && (
             <label className="row muted">
               <Switch on={force} onChange={setForce} label={t("Применить несмотря на ошибки")} />
               {t('Применить несмотря на ошибки')}
@@ -111,7 +112,7 @@ function PlanView({ plan, onClose }: { plan: InstallPlan; onClose: () => void })
           <button className="btn ghost" onClick={onClose} disabled={busy}>
             {t('Отмена')}
           </button>
-          <button className="btn primary" disabled={busy || nothing || (!plan.ok && !force) || !!needs} onClick={() => apply()}>
+          <button className="btn primary" disabled={busy || blocked || nothing || (!plan.ok && !force) || !!needs} onClick={() => apply()}>
             {busy && <Spinner />}
             {busy ? t('Скачиваем и устанавливаем…') : needs ? t('Ждём файлы с Nexus…') : nothing ? t('Нечего менять') : t('Применить')}
           </button>
@@ -124,6 +125,21 @@ function PlanView({ plan, onClose }: { plan: InstallPlan; onClose: () => void })
             <div className="issue-row" key={i.id}>
               <SevIcon s={i.severity} />
               <span className="msg">{i.message}</span>
+              {i.localInput && (
+                <button className="btn sm" disabled={busy} onClick={async () => {
+                  setBusy(true);
+                  try {
+                    const selected = i.localInput!.kind === 'directory' ? await bridge.dialog('folder') : (await bridge.dialog('files'))?.[0];
+                    if (!selected) return;
+                    const next = await api.locateCollectionInput(plan.id, i.id, selected);
+                    if (useUI.getState().plan?.id === plan.id) useUI.setState({ plan: next });
+                  } catch (err) {
+                    toast('err', (err as Error).message);
+                  } finally {
+                    setBusy(false);
+                  }
+                }}>{i.localInput.kind === 'directory' ? t('Выбрать папку') : t('Указать уже скачанный файл')}</button>
+              )}
               {i.fix?.kind === 'install' && plan.collectionIds.length === 0 && (
                 <button
                   className="btn sm"

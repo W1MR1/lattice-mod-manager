@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 import type {
   AppState,
   Collection,
@@ -39,7 +39,8 @@ import { logFindings, readGameLogs, type LogSubject } from './gamelog';
 import { collectionClosure, fromProfile, importMrpack, parseCollection, slugId, type CollectionMeta } from './collections';
 import { computeOverlaps, deploy, deployDrift, forgetStaged, ownedFiles, ownedPaths, purge, stagedFiles, type DeployFailure, type DeployOptions } from './deployer';
 import { jarView, mergeJarMeta, readJarMeta, type JarMeta } from './jarmeta';
-import { DownloadManager } from './downloader';
+import { DownloadManager, hashFile } from './downloader';
+import { checkLocalInput, directoryHash, localKind, localPath } from './local-input';
 import { archiveKind, listArchive, readEntry } from './archives';
 import { GAME_DEFS, gameDef } from './games';
 import { detectAll, inspectFolder, launcherName, samePath, systemEnv, type DetectEnv } from './detect';
@@ -82,6 +83,9 @@ const plainSecrets: Secrets = {
   decrypt: (s) => Buffer.from(s, 'base64').toString('utf8'),
 };
 
+const SOURCE_KEYS = ['githubToken', 'curseforgeKey', 'modrinthToken'] as const;
+type SourceKey = typeof SOURCE_KEYS[number];
+
 const MAX_SNAPSHOTS = 30;
 /** how many versions of one mod a plan reads the jars of, newest first, looking for one that fits */
 const JAR_CHECKS = 8;
@@ -108,16 +112,27 @@ export class Service extends EventEmitter {
     private env: DetectEnv = systemEnv(),
   ) {
     super();
-    this.store = new Store(stateFile, dataRoot);
+    this.store = new Store(stateFile, dataRoot,
+      (error) => this.toast('err', t('Не удалось сохранить изменения на диске. Проверьте доступ к папке данных. {0}', error.message)),
+      (state) => {
+        for (const key of SOURCE_KEYS) {
+          const legacy = state.settings[key];
+          if (!legacy) continue;
+          (state.sourceKeys ??= {})[key] = this.secrets.encrypt(legacy);
+          delete state.settings[key];
+        }
+      },
+    );
+    if (SOURCE_KEYS.some((key) => this.settings[key])) this.store.save();
     if (this.settings.language) setLang(this.settings.language);
     this.sources = new Sources(
       () => this.dir('cache'),
       gameDef,
-      () => this.settings.githubToken,
+      () => this.sourceKey('githubToken'),
       () => this.store.state.local,
       () => this.nexusKey(),
-      () => this.settings.curseforgeKey || CURSEFORGE_KEY || undefined,
-      () => this.settings.modrinthToken || undefined,
+      () => this.sourceKey('curseforgeKey') || CURSEFORGE_KEY || undefined,
+      () => this.sourceKey('modrinthToken'),
     );
     this.downloads = new DownloadManager(() => ({
       maxParallel: this.settings.maxParallelDownloads,
@@ -139,13 +154,23 @@ export class Service extends EventEmitter {
   /** Public state: secrets never leave the main process. */
   state(): AppState {
     // the window needs neither local versions nor the dependency cache: both only make every update heavier
-    const { local: _local, catalog: _catalog, ...pub } = this.store.state;
+    const { local: _local, catalog: _catalog, sourceKeys, ...pub } = this.store.state;
     const { nexusKeyEnc: _key, ...settings } = pub.settings;
     const mask = (v?: string) => (v ? '••••' : undefined);
     return {
       ...pub,
-      settings: { ...settings, githubToken: mask(settings.githubToken), curseforgeKey: mask(settings.curseforgeKey), modrinthToken: mask(settings.modrinthToken) },
+      settings: { ...settings, githubToken: mask(sourceKeys?.githubToken || settings.githubToken), curseforgeKey: mask(sourceKeys?.curseforgeKey || settings.curseforgeKey), modrinthToken: mask(sourceKeys?.modrinthToken || settings.modrinthToken) },
     };
+  }
+
+  private sourceKey(key: SourceKey): string | undefined {
+    const encrypted = this.store.state.sourceKeys?.[key];
+    if (!encrypted) return this.settings[key];
+    try {
+      return this.secrets.decrypt(encrypted);
+    } catch {
+      return undefined;
+    }
   }
 
   private nexusKey(): string | undefined {
@@ -200,7 +225,7 @@ export class Service extends EventEmitter {
     const s = this.store.state;
     const out: string[] = [];
     out.push(`Lattice ${APP_VERSION} · ${process.platform} ${process.getSystemVersion?.() ?? ''} · ${s.settings.language ?? 'en'} · ${new Date().toISOString()}`);
-    out.push(`Settings: deploy=${s.settings.deployMethod}, nexus key=${s.settings.nexusKeyEnc ? 'yes' : 'no'}${s.settings.nexusUser ? ` (premium=${s.settings.nexusUser.premium})` : ''}, nxm=${s.settings.handleNxm}, curseforge key=${s.settings.curseforgeKey || CURSEFORGE_KEY ? 'yes' : 'no'}, sources=${Object.entries(s.settings.enabledSources).filter(([, on]) => on).map(([k]) => k).join(',')}`);
+    out.push(`Settings: deploy=${s.settings.deployMethod}, nexus key=${s.settings.nexusKeyEnc ? 'yes' : 'no'}${s.settings.nexusUser ? ` (premium=${s.settings.nexusUser.premium})` : ''}, nxm=${s.settings.handleNxm}, curseforge key=${s.sourceKeys?.curseforgeKey || s.settings.curseforgeKey || CURSEFORGE_KEY ? 'yes' : 'no'}, sources=${Object.entries(s.settings.enabledSources).filter(([, on]) => on).map(([k]) => k).join(',')}`);
     for (const g of s.games) {
       const def = gameDef(g.defId);
       const p = s.profiles.find((x) => x.id === g.activeProfileId);
@@ -765,6 +790,24 @@ export class Service extends EventEmitter {
       this.checkedProvider(p, overlay, overlayMeta),
       randomUUID(),
     ).finally(() => this.busy--);
+    for (const item of [...plan.install, ...plan.update]) {
+      for (const file of this.primaryFiles(item.version)) {
+        try {
+          const input = localPath(file);
+          if (input === undefined) continue;
+          await checkLocalInput(file, input);
+        } catch {
+          const index = item.version.files.indexOf(file);
+          const staged = file.url.startsWith(STAGED_PREFIX);
+          extra.push({
+            id: `local:${item.key}:${index}`, code: 'local-input', severity: 'error', subject: item.key, related: [],
+            message: staged ? t('Для «{0}» повторно импортируйте исходную сборку .mrpack.', item.title)
+              : t('Для «{0}» нужен локальный источник: {1}', item.title, file.filename),
+            localInput: staged ? undefined : { index, kind: localKind(file) },
+          });
+        }
+      }
+    }
     plan.issues = [...extra, ...plan.issues];
     plan.ok = !plan.issues.some((i) => i.severity === 'error');
     plan.collectionIds = chain.map((c) => c.id);
@@ -781,6 +824,26 @@ export class Service extends EventEmitter {
     this.storePlan(plan);
     if (this.jarRejected) this.tidy();
     return plan;
+  }
+
+  async locateCollectionInput(planId: string, issueId: string, selected: string) {
+    const plan = this.plans.get(planId);
+    const issue = plan?.issues.find((i) => i.id === issueId && i.code === 'local-input');
+    const item = plan && [...plan.install, ...plan.update].find((i) => i.key === issue?.subject);
+    const file = issue?.localInput && item?.version.files[issue.localInput.index];
+    if (!plan || !item || !file || !file.url.startsWith('file:')) throw new Error(t('План устарел, постройте его заново'));
+    await checkLocalInput(file, selected, true);
+    const previous = file.url;
+    const url = pathToFileURL(selected).href;
+    for (const collection of this.store.state.collections.filter((c) => plan.collectionIds.includes(c.id))) {
+      for (const mod of collection.mods.filter((m) => keyOf(m.ref) === item.key && m.versionId === item.version.versionId)) {
+        mod.files = mod.files.map((f) => f.url === previous ? { ...f, url } : f);
+      }
+    }
+    this.changed();
+    const refreshed = await this.planCollection(plan.profileId, plan.collectionIds[plan.collectionIds.length - 1]);
+    this.plans.delete(planId);
+    return refreshed;
   }
 
   /** Applies a quick fix; returns a plan when the fix needs downloads. */
@@ -827,8 +890,11 @@ export class Service extends EventEmitter {
   }
 
   private async fetchFile(f: ModFile, title: string, gameId?: string): Promise<string> {
-    if (f.url.startsWith(STAGED_PREFIX)) return f.url.slice(STAGED_PREFIX.length);
-    if (f.url.startsWith('file:')) return fileURLToPath(f.url);
+    const input = localPath(f);
+    if (input !== undefined) {
+      await checkLocalInput(f, input);
+      return input;
+    }
     const dest = this.cachePath(f);
     // A finished download is renamed from .part only when complete, so an existing
     // file is whole; files with hashes are re-verified by the downloader instead.
@@ -933,6 +999,8 @@ export class Service extends EventEmitter {
   async applyPlan(planId: string, force = false, choices: Record<string, FomodChoices> = {}, layouts: Record<string, LayoutChoice> = {}): Promise<{ applied: number; warnings: string[] }> {
     const plan = this.plans.get(planId);
     if (!plan) throw new Error(t('План устарел, постройте его заново'));
+    const unavailable = plan.issues.find((issue) => issue.code === 'local-input');
+    if (unavailable) throw new Error(unavailable.message);
     if (!plan.ok && !force) throw new Error(t('В плане есть ошибки совместимости'));
     const profile = this.profile(plan.profileId);
     const game = this.game(profile.gameId);
@@ -1185,7 +1253,8 @@ export class Service extends EventEmitter {
       const title = st.isDirectory() ? base : base.replace(/\.[^.]+$/, '');
       const projectId = slugId(title, p);
       const ref: ModRef = { source: 'local', projectId };
-      const versionId = createHash('sha1').update(`${p}:${st.mtimeMs}:${st.size}`).digest('hex').slice(0, 12);
+      const digest = st.isDirectory() ? await directoryHash(p) : await hashFile(p, 'sha256');
+      const versionId = digest.slice(0, 20);
       const version = /(\d+\.\d+(?:\.\d+)?)/.exec(title)?.[1] ?? '1.0';
       const v: ModVersion = {
         ref,
@@ -1194,7 +1263,7 @@ export class Service extends EventEmitter {
         gameVersions: [],
         loaders: [],
         published: new Date(st.mtimeMs).toISOString(),
-        files: [{ url: pathToFileURL(p).href, filename: base, size: st.isDirectory() ? undefined : st.size, hashes: {}, primary: true }],
+        files: [{ url: pathToFileURL(p).href, filename: base, size: st.isDirectory() ? undefined : st.size, hashes: st.isDirectory() ? {} : { sha256: digest }, directoryHash: st.isDirectory() ? digest : undefined, primary: true }],
         deps: [],
       };
       const k = keyOf(ref);
@@ -1822,7 +1891,19 @@ export class Service extends EventEmitter {
           profileId: p.id,
         });
       }
-      const drift = await deployDrift(this.deployOptions(p, game)).catch(() => ({ missing: [] as string[], stale: [] as string[] }));
+      let drift;
+      try {
+        drift = await deployDrift(this.deployOptions(p, game));
+      } catch (error) {
+        out.push({ id: `drift:${p.id}`, title: t('Не удалось проверить файлы профиля'), detail: (error as Error).message, fixable: false, profileId: p.id });
+        continue;
+      }
+      if (drift.modified.length) {
+        out.push({
+          id: `modified:${p.id}`, title: t('Изменённые копии файлов модов: {0}', drift.modified.length),
+          detail: drift.modified.join('\n'), fixable: false, profileId: p.id,
+        });
+      }
       if (p.deployedAt && drift.missing.length) {
         out.push({
           id: `deploy:${p.id}`,
@@ -2226,9 +2307,18 @@ export class Service extends EventEmitter {
   updateSettings(patch: Partial<Settings>) {
     // secrets have their own methods; the renderer only ever sees a mask
     const { nexusKeyEnc: _k, nexusUser: _u, ...safe } = patch;
-    if (safe.githubToken === '••••') delete safe.githubToken;
-    if (safe.curseforgeKey === '••••') delete safe.curseforgeKey;
-    if (safe.modrinthToken === '••••') delete safe.modrinthToken;
+    const sourceKeys = { ...this.store.state.sourceKeys };
+    for (const key of SOURCE_KEYS) {
+      if (!(key in safe)) continue;
+      const value = safe[key];
+      if (value === '••••') {
+        delete safe[key];
+        continue;
+      }
+      if (value) sourceKeys[key] = this.secrets.encrypt(value);
+      else delete sourceKeys[key];
+      safe[key] = undefined; // clear a legacy plaintext value in the merged settings
+    }
     const next = { ...this.settings, ...safe, dataRoot: this.settings.dataRoot };
     next.maxParallelDownloads = clamp(next.maxParallelDownloads, 1, 32);
     next.maxConnectionsPerFile = clamp(next.maxConnectionsPerFile, 1, 32);
@@ -2237,6 +2327,7 @@ export class Service extends EventEmitter {
     next.trustedHosts = [...new Set(next.trustedHosts.map((h) => h.trim().toLowerCase()).filter(Boolean))];
     if (next.language && !LANGS.some((l) => l.id === next.language)) next.language = this.settings.language;
     if (next.language) setLang(next.language);
+    this.store.state.sourceKeys = sourceKeys;
     this.store.state.settings = next;
     // a lower snapshot limit takes effect with the next snapshot or start, not on every click of the stepper
     this.changed();

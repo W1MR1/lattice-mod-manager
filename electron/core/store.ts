@@ -7,6 +7,7 @@ import type { LocalEntry } from './sources';
 
 export interface Persisted extends AppState {
   local: Record<string, LocalEntry>;
+  sourceKeys?: Partial<Record<'githubToken' | 'curseforgeKey' | 'modrinthToken', string>>;
   /** what sources said about projects mods point at (name, loaders), with the time it was asked */
   catalog?: Record<string, { title?: string; loaders?: string[]; gameVersions?: string[]; at: number }>;
 }
@@ -54,12 +55,15 @@ export class Store {
 
   /** true when state.json was unreadable and the last good copy was loaded */
   recovered = false;
+  unreadable = false;
   private timer: NodeJS.Timeout | null = null;
   private writing: Promise<void> = Promise.resolve();
 
   constructor(
     private file: string,
     dataRoot: string,
+    private onSaveError: (error: Error) => void = () => undefined,
+    private protect: (state: Persisted) => void = () => undefined,
   ) {
     const empty: Persisted = { games: [], profiles: [], collections: [], snapshots: [], settings: defaultSettings(dataRoot), local: {} };
     const read = (f: string): Persisted | null => {
@@ -76,34 +80,44 @@ export class Store {
         return null;
       }
     };
-    if (!existsSync(file)) this.state = empty;
-    else {
-      const main = read(file);
-      const backup = main ? null : read(`${file}.bak`);
-      this.recovered = !main && !!backup;
-      this.state = main ?? backup ?? empty;
-    }
+    const main = read(file);
+    const backup = main ? null : read(file + '.bak');
+    this.recovered = !main && !!backup;
+    this.unreadable = !main && !backup && (existsSync(file) || existsSync(file + '.bak'));
+    this.state = main ?? backup ?? empty;
   }
 
   save() {
     if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => void this.flush(), 150);
+    this.timer = setTimeout(() => void this.flush().catch(this.onSaveError), 150);
   }
 
-  flush(): Promise<void> {
+  async flush(): Promise<void> {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    this.protect(this.state);
     const data = JSON.stringify(this.state, null, 1);
-    this.writing = this.writing.then(async () => {
+    const write = this.writing.then(async () => {
       await fs.mkdir(path.dirname(this.file), { recursive: true });
       const tmp = `${this.file}.tmp`;
       await fs.writeFile(tmp, data);
       // the last good file becomes the backup a broken write can fall back to
-      await fs.copyFile(this.file, `${this.file}.bak`).catch(() => undefined);
+      try {
+        const previous = JSON.parse(await fs.readFile(this.file, 'utf8')) as Persisted;
+        if (previous?.settings) {
+          this.protect(previous);
+          await fs.writeFile(tmp + '.bak', JSON.stringify(previous, null, 1));
+          await fs.rename(tmp + '.bak', this.file + '.bak');
+        }
+      } catch (error) {
+        if (!(error instanceof SyntaxError) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      }
       await fs.rename(tmp, this.file);
     });
-    return this.writing;
+    // Keep failures visible to this caller without poisoning later writes.
+    this.writing = write.catch(() => undefined);
+    return write;
   }
 }

@@ -26,7 +26,10 @@
 ; gives the games their own files back; then asks whether to delete its downloads and profiles.
 !macro customUnInstall
   ${ifNot} ${isUpdated}
-    ExecWait '"$INSTDIR\Lattice.exe" --purge-all'
+    ClearErrors
+    ExecWait '"$INSTDIR\Lattice.exe" --purge-all' $0
+    IfErrors lattice_keep_data
+    StrCmp $0 "0" 0 lattice_keep_data
     MessageBox MB_YESNO|MB_ICONQUESTION "$(latticeRemoveData)" /SD IDNO IDNO lattice_keep_data
       RMDir /r "$APPDATA\Lattice"
     lattice_keep_data:

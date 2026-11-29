@@ -26,6 +26,8 @@ export interface LogFacts {
   fatal?: string;
   /** true when the log lists everything it loaded, so absence from the list means "not loaded" */
   complete: boolean;
+  /** Timestamp of a shared, dated ModLauncher startup event in Forge logs. */
+  runStamp?: string;
 }
 
 const empty = (loader: string, complete = false): LogFacts => ({ loader, loaded: [], bundled: [], failed: [], complete });
@@ -42,8 +44,10 @@ export function parseFabricLog(text: string): LogFacts | null {
   const all = lines(text);
   for (let i = 0; i < all.length; i++) {
     const line = all[i];
-    if (/Loading \d+ mods?:/.test(line)) {
-      out.complete = true;
+    const header = /Loading (\d+) mods?:/.exec(line);
+    if (header) {
+      out.loaded = [];
+      out.bundled = [];
       for (let j = i + 1; j < all.length; j++) {
         const l = all[j];
         // Fabric: "\t- modid 1.2.3"
@@ -61,6 +65,8 @@ export function parseFabricLog(text: string): LogFacts | null {
         else if (l.trim() === '') continue;
         else break;
       }
+      // Fabric's declared total includes nested mods; a shared nested mod can appear twice.
+      out.complete = new Set([...out.loaded, ...out.bundled]).size === Number(header[1]);
     }
     if (/Incompatible mods? found|Some of your mods are incompatible/i.test(line)) out.fatal = t('Загрузчик остановил игру: моды несовместимы с игрой или друг с другом.');
     // "- Mod 'Indium' (indium) 1.0 requires version 0.5 or later of mod 'Sodium' (sodium), which is missing!"
@@ -78,6 +84,7 @@ export function parseFabricLog(text: string): LogFacts | null {
 export function parseForgeLog(text: string): LogFacts | null {
   if (!/MinecraftForge|net\.minecraftforge|neoforge|fml\.loading|ModLauncher/i.test(text.slice(0, 40_000))) return null;
   const out = empty(/neoforge/i.test(text.slice(0, 40_000)) ? 'NeoForge' : 'Forge');
+  out.runStamp = /^\[([^\]\r\n]*(?:\d{4})[^\]\r\n]*\d:\d\d:\d\d[^\]\r\n]*)\][^\r\n]*ModLauncher running:/im.exec(text.slice(0, 40_000))?.[1];
   const all = lines(text);
   for (let i = 0; i < all.length; i++) {
     const found = /Found valid mod file (\S+\.jar) with \{([^}]*)\} mods/.exec(all[i]);
@@ -334,12 +341,17 @@ export async function readGameLogs(def: GameDef, gameDir: string, where: { home?
       parsed.set(tr.file, hit);
       if (parsed.size > 40) parsed.delete(parsed.keys().next().value!);
     }
+    // An unrecognised latest.log belongs to the current Minecraft session too.
+    if (def.kind === 'minecraft' && path.basename(tr.file) === 'latest.log' && !hit.facts) return [];
     if (hit.facts) out.push({ file: tr.file, mtime: hit.mtime, facts: hit.facts });
   }
-  // Forge: debug.log carries the list, latest.log the same failures — keep the one that knows more
   if (def.kind === 'minecraft' && out.length > 1) {
-    const full = out.find((l) => l.facts.complete);
-    return full ? [{ ...full, facts: { ...full.facts, failed: out.flatMap((l) => l.facts.failed), fatal: out.find((l) => l.facts.fatal)?.facts.fatal } }] : [out[0]];
+    const [latest, debug] = out;
+    if (latest.facts.loader !== debug.facts.loader || !latest.facts.runStamp || latest.facts.runStamp !== debug.facts.runStamp) return [latest];
+    // The two files include the same INFO/ERROR events; do not count them twice.
+    const failed = [...new Map([...latest.facts.failed, ...debug.facts.failed].map((f) => [JSON.stringify(f), f])).values()];
+    const full = debug.facts.complete ? debug : latest;
+    return [{ ...full, facts: { ...full.facts, failed, fatal: latest.facts.fatal ?? debug.facts.fatal } }];
   }
   return out;
 }

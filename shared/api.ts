@@ -6,7 +6,7 @@ export const API_METHODS = [
   'state', 'gameDefs', 'detectGames', 'minecraftVersions', 'addGame', 'removeGame', 'setActiveGame', 'setGamePath', 'setLauncherExe',
   'createProfile', 'updateProfile', 'deleteProfile', 'switchProfile', 'exportProfile',
   // sources and planning
-  'search', 'project', 'versions', 'planInstall', 'planUpdates', 'planCollection', 'applyFix', 'discardPlan', 'planDrop',
+  'search', 'project', 'versions', 'planInstall', 'planUpdates', 'planCollection', 'locateCollectionInput', 'applyFix', 'discardPlan', 'planDrop',
   // installing: questions an archive raises, files only the user can fetch
   'inspectPlan', 'applyPlan', 'fomodPrompt', 'fomodImage', 'reinstallWithChoices', 'layoutPrompt', 'reinstallWithLayout',
   'nexusNeeds', 'nexusPickup', 'nexusProvide', 'pickupFolder', 'importLocal',

@@ -71,16 +71,16 @@ export function Home() {
     : errors.length
       ? t('Сборку нужно поправить')
       : warnings.length
-        ? t('Сборка работает, есть замечания')
+        ? t('Есть замечания')
         : mods.length
-          ? t('Сборка цела')
+          ? t('Проверка совместимости пройдена')
           : t('Профиль пуст');
   const sub = !report
     ? ''
     : errors.length
       ? t('{0}: с ними часть модов не заработает или игра не запустится.', plural(errors.length, 'ошибка', 'ошибки', 'ошибок'))
       : warnings.length
-        ? t('{0}: игра запустится, но на них стоит взглянуть.', plural(warnings.length, 'замечание', 'замечания', 'замечаний'))
+        ? plural(warnings.length, 'замечание', 'замечания', 'замечаний')
         : mods.length
           ? t('Все связи между модами сходятся, файлы лежат там, где игра их читает.')
           : t('Найдите моды в «Обзоре», примените коллекцию или перенесите сборку из другого менеджера.');
@@ -139,7 +139,7 @@ export function Home() {
             <section className="card card-pad col">
               <span className="label">{t('Последний запуск игры')}</span>
               {!log ? (
-                <span className="muted">{t('Журнал игры не найден. После первого запуска с модами Lattice прочитает его и покажет, какие моды игра действительно загрузила.')}</span>
+                <span className="muted">{t('Запуск с этим профилем ещё не подтверждён журналом игры.')}</span>
               ) : log.stale ? (
                 <span className="row muted" style={{ alignItems: 'flex-start' }}>
                   <History size={16} style={{ flex: 'none', marginTop: 2 }} />

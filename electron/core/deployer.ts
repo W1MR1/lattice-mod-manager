@@ -4,6 +4,8 @@
 // to its original state.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { hashFile } from './downloader';
 import type { DeployResult, InstalledMod } from '../../shared/types';
 import type { FileOverlap } from './compat';
 import { walk } from './installer';
@@ -56,8 +58,12 @@ export function forgetStaged(dir: string) {
 
 async function readManifest(file: string, root: string): Promise<Manifest> {
   try {
-    return JSON.parse(await fs.readFile(file, 'utf8')) as Manifest;
-  } catch {
+    const man = JSON.parse(await fs.readFile(file, 'utf8')) as Manifest;
+    // Older manifests stored lower-case backup keys; retain the original spelling when available.
+    man.backups = man.backups.map((rel) => man.files[norm(rel)]?.rel ?? rel);
+    return man;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     return { root, files: {}, backups: [], createdDirs: [], deployedAt: '' };
   }
 }
@@ -66,7 +72,8 @@ async function exists(p: string) {
   try {
     await fs.lstat(p);
     return true;
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     return false;
   }
 }
@@ -128,12 +135,30 @@ async function manifestFor(file: string, root: string): Promise<Manifest> {
   return man;
 }
 
+const manifestWrites = new Map<string, Promise<unknown>>();
+
+async function withManifest<T>(file: string, work: () => Promise<T>): Promise<T> {
+  const key = norm(path.resolve(file));
+  const previous = manifestWrites.get(key) ?? Promise.resolve();
+  const task = previous.catch(() => undefined).then(work);
+  manifestWrites.set(key, task);
+  try {
+    return await task;
+  } finally {
+    if (manifestWrites.get(key) === task) manifestWrites.delete(key);
+  }
+}
+
 /**
  * Brings the game folder to the profile. A file that cannot be changed (the
  * game or launcher keeps it open) does not stop the rest: it is reported in
  * `failed` and stays in the manifest, so the next run tries again.
  */
-export async function deploy(o: DeployOptions): Promise<DeployResult> {
+export function deploy(o: DeployOptions): Promise<DeployResult> {
+  return withManifest(o.manifestPath, () => deployFiles(o));
+}
+
+async function deployFiles(o: DeployOptions): Promise<DeployResult> {
   const man = await manifestFor(o.manifestPath, o.root);
   const { want, contenders } = await wantedFiles(o);
   const failed: DeployFailure[] = [];
@@ -155,10 +180,11 @@ export async function deploy(o: DeployOptions): Promise<DeployResult> {
       }
       delete man.files[k];
       removed++;
-      if (!w && man.backups.includes(k)) {
-        await restoreBackup(o.backupDir, targetOf(o.root, o.gameRoot, owned.rel), owned.rel);
-        man.backups = man.backups.filter((b) => b !== k);
-      }
+    }
+
+    // A backup can outlive its placed file when restoration or installation was interrupted.
+    for (const rel of [...man.backups]) {
+      if (!want.has(norm(rel)) && !man.files[norm(rel)]) await restoreBackup(man, rel, o.backupDir, o.root, o.gameRoot, failed);
     }
 
     // 2. Place wanted files.
@@ -171,16 +197,18 @@ export async function deploy(o: DeployOptions): Promise<DeployResult> {
       }
       if (cur && cur.staged !== w.staged) continue; // the old version could not be removed above
       try {
-        if (!cur && (await exists(target))) {
-          // a file that belongs to the game or the user: keep a copy to restore later
-          const bak = path.join(o.backupDir, w.rel);
+        const bak = path.join(o.backupDir, w.rel);
+        if (!cur && await exists(bak)) {
+          // With no owner recorded, a newly created game file may be a second original.
+          if (await exists(target)) {
+            failed.push({ rel: w.rel, error: 'BACKUP_REMAINS' });
+            continue;
+          }
+          if (!man.backups.some((rel) => norm(rel) === k)) man.backups.push(w.rel);
+        } else if (!cur && await exists(target)) {
           await fs.mkdir(path.dirname(bak), { recursive: true });
-          await fs.rm(bak, { force: true });
-          await fs.rename(target, bak).catch(async () => {
-            await fs.copyFile(target, bak);
-            await fs.rm(target, { force: true });
-          });
-          if (!man.backups.includes(k)) man.backups.push(k);
+          await moveFile(target, bak);
+          if (!man.backups.some((rel) => norm(rel) === k)) man.backups.push(w.rel);
           backedUp++;
         } else {
           await fs.rm(target, { force: true });
@@ -208,8 +236,7 @@ export async function deploy(o: DeployOptions): Promise<DeployResult> {
     man.root = o.root;
     man.gameRoot = o.gameRoot;
     man.deployedAt = new Date().toISOString();
-    await fs.mkdir(path.dirname(o.manifestPath), { recursive: true });
-    await fs.writeFile(o.manifestPath, JSON.stringify(man, null, 1));
+    await saveManifest(o.manifestPath, man);
   }
 
   const conflicts = [...contenders]
@@ -225,23 +252,48 @@ export async function deploy(o: DeployOptions): Promise<DeployResult> {
   };
 }
 
+// Reopening Home should not stream every unchanged copy in a large game again.
+const digests = new Map<string, { signature: string; digest: string }>();
+
+async function contentDigest(file: string, st: import('node:fs').Stats) {
+  const signature = [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs].join('/');
+  const hit = digests.get(file);
+  if (hit?.signature === signature) return hit.digest;
+  const digest = await hashFile(file, 'sha256');
+  if (digests.size >= 16_384) digests.delete(digests.keys().next().value!);
+  digests.set(file, { signature, digest });
+  return digest;
+}
+
 /**
  * How the game folder differs from what the profile wants, without changing it:
  * `missing` — our files that are gone, `stale` — our files that should be gone.
  */
-export async function deployDrift(o: DeployOptions): Promise<{ missing: string[]; stale: string[] }> {
+export async function deployDrift(o: DeployOptions) {
   const man = await manifestFor(o.manifestPath, o.root);
   const { want } = await wantedFiles(o);
   const missing: string[] = [];
   const stale: string[] = [];
-  for (const [k, owned] of Object.entries(man.files)) {
-    const here = await exists(targetOf(o.root, o.gameRoot, owned.rel));
-    const w = want.get(k);
-    if (w && w.staged === owned.staged) {
-      if (!here) missing.push(owned.rel);
-    } else if (here) stale.push(owned.rel);
+  const modified: string[] = [];
+  for (const [key, w] of want) {
+    const target = targetOf(o.root, o.gameRoot, w.rel);
+    const st = await fs.stat(target).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (!st) {
+      missing.push(w.rel);
+      continue;
+    }
+    const owned = man.files[key];
+    if (owned?.staged !== w.staged || owned.method !== 'copy') continue;
+    const source = await fs.stat(w.staged);
+    if (!st.isFile() || st.size !== source.size || await contentDigest(target, st) !== await contentDigest(w.staged, source)) modified.push(w.rel);
   }
-  return { missing, stale };
+  for (const [key, owned] of Object.entries(man.files)) {
+    if (want.get(key)?.staged !== owned.staged && await exists(targetOf(o.root, o.gameRoot, owned.rel))) stale.push(owned.rel);
+  }
+  return { missing, stale, modified };
 }
 
 /** Files Lattice placed into the game folder (relative paths), to tell them from foreign ones. */
@@ -257,11 +309,14 @@ export async function ownedPaths(manifestPath: string, root: string, gameRoot?: 
 }
 
 /** Takes every file we placed out of the game folder and restores the game's own files. */
-export async function purge(manifestPath: string, root: string, backupDir: string): Promise<{ removed: number; failed: DeployFailure[] }> {
+export function purge(manifestPath: string, root: string, backupDir: string) {
+  return withManifest(manifestPath, () => purgeFiles(manifestPath, root, backupDir));
+}
+
+async function purgeFiles(manifestPath: string, root: string, backupDir: string): Promise<{ removed: number; failed: DeployFailure[] }> {
   const man = await readManifest(manifestPath, root);
   const base = man.root || root;
   const failed: DeployFailure[] = [];
-  const relOf = new Map(Object.entries(man.files).map(([k, f]) => [k, f.rel]));
   let removed = 0;
   for (const [k, owned] of Object.entries(man.files)) {
     try {
@@ -273,25 +328,61 @@ export async function purge(manifestPath: string, root: string, backupDir: strin
     delete man.files[k];
     removed++;
   }
-  for (const k of [...man.backups]) {
-    if (man.files[k]) continue; // our file is still there; restore once it is gone
-    const rel = relOf.get(k) ?? k;
-    await restoreBackup(backupDir, targetOf(base, man.gameRoot, rel), rel);
-    man.backups = man.backups.filter((b) => b !== k);
+  for (const rel of [...man.backups]) {
+    if (man.files[norm(rel)]) continue; // our file is still there; restore once it is gone
+    await restoreBackup(man, rel, backupDir, base, man.gameRoot, failed);
   }
   await removeEmptyDirs(man);
-  if (failed.length) await fs.writeFile(manifestPath, JSON.stringify(man, null, 1));
+  if (!failed.length) {
+    // Unindexed originals left by older installations require manual recovery.
+    for (const rel of await remainingBackups(backupDir)) failed.push({ rel, error: 'BACKUP_REMAINS' });
+  }
+  if (failed.length) await saveManifest(manifestPath, man);
   else await fs.rm(manifestPath, { force: true });
   return { removed, failed };
 }
 
-async function restoreBackup(backupDir: string, target: string, rel: string) {
-  const bak = path.join(backupDir, rel);
+export async function remainingBackups(dir: string): Promise<string[]> {
+  if (!await exists(dir)) return [];
+  const entries = await fs.readdir(dir, { recursive: true, withFileTypes: true });
+  return entries.filter((entry) => !entry.isDirectory()).map((entry) => path.relative(dir, path.join(entry.parentPath, entry.name)));
+}
+
+async function saveManifest(file: string, manifest: Manifest) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  const tmp = file + '.tmp';
+  await fs.writeFile(tmp, JSON.stringify(manifest, null, 1));
+  await fs.rename(tmp, file);
+}
+
+async function moveFile(source: string, target: string) {
+  try {
+    await fs.rename(source, target);
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EXDEV') throw error;
+  }
+  // Commit only a verified complete copy on the destination volume.
+  const tmp = target + '.' + randomUUID() + '.tmp';
+  try {
+    await fs.copyFile(source, tmp);
+    const [original, copied] = await Promise.all([hashFile(source, 'sha256'), hashFile(tmp, 'sha256')]);
+    if (original !== copied) throw new Error('EIO');
+    await fs.rename(tmp, target);
+    await fs.unlink(source);
+  } finally {
+    await fs.rm(tmp, { force: true });
+  }
+}
+
+async function restoreBackup(man: Manifest, rel: string, backupDir: string, root: string, gameRoot: string | undefined, failed: DeployFailure[]) {
+  const target = targetOf(root, gameRoot, rel);
   try {
     await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.rename(bak, target);
-  } catch {
-    /* nothing to restore */
+    await moveFile(path.join(backupDir, rel), target);
+    man.backups = man.backups.filter((entry) => entry !== rel);
+  } catch (error) {
+    failed.push(failure(rel, error));
   }
 }
 

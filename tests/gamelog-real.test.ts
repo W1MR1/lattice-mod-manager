@@ -12,7 +12,7 @@ import { logFindings, parseBepInExLog, parseCetLog, parseFabricLog, parseRed4ext
 /** FabricLoaderImpl.dumpModList0: "\t- id ver"; nested: ("   | " or "     ") per level, then "   |-- id ver" or "   \-- id ver". */
 const FABRIC_NESTED = [
   '[20:00:00] [main/INFO]: Loading Minecraft 1.20.1 with Fabric Loader 0.16.10',
-  '[20:00:01] [main/INFO]: Loading 9 mods:',
+  '[20:00:01] [main/INFO]: Loading 10 mods:',
   '\t- alpha 1.0.0',
   '\t   |-- cloth-config 11.1.136',
   '\t   |    \\-- cloth-basic-math 0.6.1',
@@ -43,7 +43,7 @@ describe('Fabric', () => {
 
   it('a hundred mods after a deep library are all seen', () => {
     const ids = Array.from({ length: 100 }, (_, i) => `mod${String(i).padStart(3, '0')}`);
-    const text = ['[main/INFO]: Loading Minecraft 1.20.1 with Fabric Loader 0.16.10', '[main/INFO]: Loading 102 mods:', '\t- aaa 1.0', '\t   |-- lib 1.0', '\t   |    |-- lib-a 1.0', '\t   |    \\-- lib-b 1.0', '\t   \\-- other 1.0', ...ids.map((id) => `\t- ${id} 1.0`), '[main/INFO]: done'].join('\n');
+    const text = ['[main/INFO]: Loading Minecraft 1.20.1 with Fabric Loader 0.16.10', '[main/INFO]: Loading 105 mods:', '\t- aaa 1.0', '\t   |-- lib 1.0', '\t   |    |-- lib-a 1.0', '\t   |    \\-- lib-b 1.0', '\t   \\-- other 1.0', ...ids.map((id) => `\t- ${id} 1.0`), '[main/INFO]: done'].join('\n');
     const f = parseFabricLog(text)!;
     expect(f.loaded).toHaveLength(101);
     const subjects: LogSubject[] = ids.map((id) => ({ key: `modrinth:${id}`, title: id, names: [{ id, loader: 'Fabric' }] }));

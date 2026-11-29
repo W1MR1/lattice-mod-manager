@@ -12,7 +12,7 @@ import { logFindings, parseBepInExLog, parseCetLog, parseFabricLog, parseForgeLo
 import { Service } from '../electron/core/service';
 
 const FABRIC = `[12:00:00] [main/INFO]: Loading Minecraft 1.20.1 with Fabric Loader 0.15.11
-[12:00:01] [main/INFO]: Loading 5 mods:
+[12:00:01] [main/INFO]: Loading 7 mods:
 \t- fabric-api 0.92.2+1.20.1
 \t   |-- fabric-api-base 0.4.31+1802ada577
 \t   \\-- fabric-transfer-api-v1 3.3.5+8dd72ea377
@@ -186,7 +186,7 @@ describe('a Minecraft profile and the log of its last run', () => {
     expect((await svc.compat(g.activeProfileId)).log).toBeUndefined();
     // the game runs: its log is newer than the last change of the mods folder
     await fs.mkdir(path.join(inst, 'logs'), { recursive: true });
-    const text = FABRIC.replace('Loading 5 mods:', 'Loading 8 mods:').replace('\t- sodium', '\t- indium 1.0.0\n\t- iris 1.0.0\n\t- sodium');
+    const text = FABRIC.replace('Loading 7 mods:', 'Loading 9 mods:').replace('\t- sodium', '\t- indium 1.0.0\n\t- iris 1.0.0\n\t- sodium');
     await fs.writeFile(path.join(inst, 'logs', 'latest.log'), text);
     const later = new Date(Date.now() + 60_000);
     await fs.utimes(path.join(inst, 'logs', 'latest.log'), later, later);

@@ -6,24 +6,14 @@ import { useActive, useUI } from '../store';
 import { Empty, Modal } from '../components/ui';
 import type { Snapshot } from '../../shared/types';
 import { t } from '../../shared/i18n';
-
-function diff(s: Snapshot, current: Record<string, { versionId: string; enabled: boolean }>) {
-  let added = 0;
-  let removed = 0;
-  let changed = 0;
-  for (const k of Object.keys(current)) if (!s.mods[k]) added++;
-  for (const [k, m] of Object.entries(s.mods)) {
-    if (!current[k]) removed++;
-    else if (current[k].versionId !== m.versionId || current[k].enabled !== m.enabled) changed++;
-  }
-  return { added, removed, changed };
-}
+import { snapshotDiff } from '../../shared/snapshot';
 
 export function Snapshots() {
   const { state, profile, game } = useActive();
   const run = useUI((s) => s.run);
   const [confirm, setConfirm] = useState<Snapshot | null>(null);
   if (!state || !profile) return null;
+  const preview = confirm && snapshotDiff(confirm, profile);
   const list = state.snapshots.filter((s) => s.profileId === profile.id);
 
   return (
@@ -46,8 +36,13 @@ export function Snapshots() {
           ) : (
             <div className="timeline">
               {list.map((s) => {
-                const d = diff(s, profile.mods);
-                const same = d.added + d.removed + d.changed === 0;
+                const d = snapshotDiff(s, profile);
+                const changes = [
+                  d.added.length + d.removed.length + d.changed.length > 0 && t('сейчас: +{0} −{1} ~{2}', d.added.length, d.removed.length, d.changed.length),
+                  d.rules && t('Правила порядка'),
+                  d.collections && t('Коллекции'),
+                ].filter(Boolean);
+                const same = changes.length === 0;
                 return (
                   <div key={s.id} className="card snap">
                     <div className="grow" style={{ minWidth: 0 }}>
@@ -59,7 +54,7 @@ export function Snapshots() {
                       </span>
                     </div>
                     <span className="muted mono" style={{ fontSize: 'var(--fs-sm)' }}>
-                      {same ? t('совпадает с текущим') : t('сейчас: +{0} −{1} ~{2}', d.added, d.removed, d.changed)}
+                      {same ? t('совпадает с текущим') : changes.join(' · ')}
                     </span>
                     <button className="btn sm" disabled={same} onClick={() => setConfirm(s)}>
                       <Undo2 size={13} /> {t('Откатить')}
@@ -98,7 +93,13 @@ export function Snapshots() {
             </>
           }
         >
-          <span />
+          {preview && <ul>
+            {preview.added.map((key) => <li key={key}>− {profile.mods[key].title}</li>)}
+            {preview.removed.map((key) => <li key={key}>+ {confirm.mods[key].title}</li>)}
+            {preview.changed.map((key) => <li key={key}>~ {confirm.mods[key].title}</li>)}
+            {preview.rules && <li>{t('Правила порядка')}</li>}
+            {preview.collections && <li>{t('Коллекции')}</li>}
+          </ul>}
         </Modal>
       )}
     </div>

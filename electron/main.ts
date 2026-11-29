@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, shell } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import { remainingBackups } from './core/deployer';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
@@ -606,7 +607,7 @@ async function firstRunLanguage(): Promise<Lang> {
 
 /** Secrets at rest go through the OS keychain when it is available. */
 const osSecrets = {
-  encrypt: (s: string) => (safeStorage.isEncryptionAvailable() ? `os:${safeStorage.encryptString(s).toString('base64')}` : `b64:${Buffer.from(s).toString('base64')}`),
+  encrypt: (s: string) => `os:${safeStorage.encryptString(s).toString('base64')}`,
   decrypt: (s: string) =>
     s.startsWith('os:') ? safeStorage.decryptString(Buffer.from(s.slice(3), 'base64')) : Buffer.from(s.replace(/^b64:/, ''), 'base64').toString('utf8'),
 };
@@ -631,9 +632,33 @@ app.whenReady().then(async () => {
     }),
   );
   if (purgeAll) {
-    for (const g of service.state().games) await service.purge(g.id).catch((e) => trace(`purge ${g.id}: ${(e as Error).message}`));
-    await service.store.flush();
-    app.exit(0);
+    if (service.store.recovered || service.store.unreadable) {
+      app.exit(1);
+      return;
+    }
+    let failed = false;
+    try {
+      for (const game of service.state().games) {
+        try {
+          await service.purge(game.id);
+        } catch (error) {
+          failed = true;
+          service.note('err', String(error));
+        }
+      }
+      const deployDir = path.join(service.settings.dataRoot, 'deploy');
+      const records = await fs.readdir(deployDir, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT') throw error;
+        return [];
+      });
+      for (const entry of records) {
+        if (entry.isDirectory() && (await remainingBackups(path.join(deployDir, entry.name, 'backup'))).length) failed = true;
+      }
+      await service.store.flush();
+    } catch {
+      failed = true;
+    }
+    app.exit(failed ? 1 : 0);
     return;
   }
   service.on('state', (s) => {

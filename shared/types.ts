@@ -30,6 +30,8 @@ export interface ModFile {
   size?: number;
   hashes: { sha1?: string; sha256?: string; sha512?: string; md5?: string };
   primary?: boolean;
+  /** Hash of relative file names and contents for a locally imported directory. */
+  directoryHash?: string;
   /** exact relative path under the deploy root (from modpack manifests) */
   targetPath?: string;
 }
@@ -311,6 +313,7 @@ export type IssueCode =
   | 'incompatible-game'
   | 'incompatible-loader'
   | 'file-conflict'
+  | 'local-input'
   | 'collection-missing'
   | 'collection-conflict'
   | 'unresolvable'
@@ -341,6 +344,7 @@ export interface Issue {
   related: string[];
   message: string;
   fix?: Fix;
+  localInput?: { index: number; kind: 'file' | 'directory' };
 }
 
 /** One line of Lattice's own journal: what it did, what went wrong. */

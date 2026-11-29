@@ -123,7 +123,7 @@ export function Header() {
         <button className="health" onClick={() => go('home')} title={t('Состояние сборки: что найдено и как исправить')}>
           <HealthRing score={report.score} />
           <span className="health-text">
-            <b>{report.errors ? plural(report.errors, 'ошибка', 'ошибки', 'ошибок') : report.warnings ? plural(report.warnings, 'предупреждение', 'предупреждения', 'предупреждений') : t('Сборка цела')}</b>
+            <b>{report.errors ? plural(report.errors, 'ошибка', 'ошибки', 'ошибок') : report.warnings ? plural(report.warnings, 'предупреждение', 'предупреждения', 'предупреждений') : t('Проверка совместимости пройдена')}</b>
             <small>{t('совместимость')}</small>
           </span>
         </button>
