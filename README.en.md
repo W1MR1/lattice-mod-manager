@@ -3,8 +3,7 @@
 <h1 align="center">Lattice</h1>
 
 <p align="center">
-A mod manager for Windows that cares less about a mod being “installed”<br>
-and more about it actually <b>working</b>.
+A Windows mod manager. Keep a separate mod list for each profile, check dependencies before launch, and see which mods the game loaded.
 </p>
 
 <p align="center">
@@ -16,17 +15,13 @@ and more about it actually <b>working</b>.
 
 ![Home: the build's score, what the game said and what to fix](docs/img/en/home.png)
 
-## Why another mod manager
+## What's new in 0.4.2a
 
-You know how it goes. Twenty mods installed, the game starts, half of them do
-nothing, and there is no telling which half. The manager insists everything is
-installed.
+When you return to Lattice after playing, the home screen reads the game log again. A slower, earlier check can no longer overwrite the new report. We tested this with Ravenfield Beta 5 on Windows: a test plugin ran in the main menu, and Lattice picked up its log.
 
-It is usually one of three things. The mod was unpacked into a folder the game
-never looks in. The mod needs a framework nobody installed. Or the mod was built
-for another version of the game. Lattice checks all three — before you start
-the game, from the mod files themselves, and after, from the game's own log.
-Then it tells you in plain words, with a “fix” button next to it.
+Starting with 0.4.2a, development is assisted by Codex. Earlier releases used Claude.
+
+[Download the Windows alpha and read the release notes](https://github.com/W1MR1/lattice-mod-manager/releases/tag/v0.4.2-a)
 
 ## What it does
 
@@ -91,7 +86,7 @@ Before applying it takes a snapshot, so any change rolls back with one button.
 
 ## Games
 
-| | |
+| Game | Mod support |
 |---|---|
 | **Minecraft: Java Edition** | Fabric, Quilt, Forge, NeoForge; every popular launcher |
 | **Skyrim Special Edition, Fallout 4** | FOMOD, plugin order, SKSE / F4SE |

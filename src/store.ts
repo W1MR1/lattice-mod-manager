@@ -56,6 +56,7 @@ interface UI {
 
 let toastSeq = 0;
 let compatTimer: ReturnType<typeof setTimeout> | null = null;
+let compatRequest = 0;
 
 const routeFromHash = (): Route => {
   const h = location.hash.replace(/^#\/?/, '') as Route;
@@ -119,6 +120,8 @@ export const useUI = create<UI>((set, get) => ({
     bridge.on('plan', (p) => set({ plan: p, planning: null }));
     bridge.on('update', (u) => set({ update: u }));
     window.addEventListener('hashchange', () => set({ route: routeFromHash() }));
+    // Games write their logs outside Lattice while the player is away.
+    window.addEventListener('focus', scheduleCompat);
     void get().refreshCompat();
     void get().checkHealth();
   },
@@ -144,11 +147,12 @@ export const useUI = create<UI>((set, get) => ({
   },
 
   async refreshCompat() {
+    const request = ++compatRequest;
     const p = activeProfile(get().state);
     if (!p) return set({ report: null });
     try {
       const report = await api.compat(p.id);
-      if (activeProfile(get().state)?.id === p.id) set({ report });
+      if (request === compatRequest && activeProfile(get().state)?.id === p.id) set({ report });
     } catch {
       /* keep previous report */
     }

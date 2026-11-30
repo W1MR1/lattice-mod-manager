@@ -1,7 +1,8 @@
 {
   "name": "lattice-mod-manager",
   "productName": "Lattice",
-  "version": "0.4.1",
+  "version": "0.4.2-a",
+  "displayVersion": "0.4.2a",
   "description": "Менеджер модов и коллекций с графом совместимости и многопоточными загрузками там, где источник это разрешает",
   "author": "Lattice contributors",
   "license": "GPL-3.0-or-later",
