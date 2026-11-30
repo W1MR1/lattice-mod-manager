@@ -258,7 +258,7 @@ export async function stageVersion(def: GameDef, version: ModVersion, downloaded
   const layoutFor = async (names: string[]): Promise<LayoutPlan> => {
     const plan = planLayout(def, names, modName, opts.layout);
     if (plan.ask && !opts.layout) {
-      if (!opts.unattended) await fail(new LayoutRequired(plan.ask.reason, plan.ask.options, plan.ask.dests));
+      if (!opts.unattended || (def.catalog && def.kind === 'generic')) await fail(new LayoutRequired(plan.ask.reason, plan.ask.options, plan.ask.dests));
       warnings.push(
         plan.ask.reason === 'variants'
           ? t('в архиве несколько вариантов — поставлен «{0}». Другой можно выбрать в карточке мода.', plan.ask.options.filter((o) => o.suggested).map((o) => o.path.replace(/\/$/, '')).join(', '))

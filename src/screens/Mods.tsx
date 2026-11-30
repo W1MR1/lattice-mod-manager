@@ -4,6 +4,7 @@ import type { CompatReport, Fix, FomodPrompt, InstalledMod, Issue, Profile } fro
 import { FomodWizard } from '../sheets/FomodWizard';
 import { keyOf } from '../../shared/types';
 import { api, bridge } from '../api';
+import { modOrigin } from '../../shared/web-mods';
 import { ago, SOURCE_LABEL } from '../format';
 import { useActive, useUI } from '../store';
 import { Empty, ModIcon, SevIcon, StatusChip, Switch, sevTone } from '../components/ui';
@@ -362,7 +363,7 @@ function ModRow({
       </td>
       <td className="mono">{m.version}</td>
       <td>
-        <span className="chip outline">{SOURCE_LABEL[m.ref.source]}</span>
+        <span className="chip outline">{m.files[0]?.origin?.site ?? SOURCE_LABEL[m.ref.source]}</span>
       </td>
       <td>
         <span className="links">
@@ -401,6 +402,8 @@ function ModInspector({ m, profile, report, onRemove }: { m: InstalledMod; profi
   const [fomod, setFomod] = useState<FomodPrompt | null>(null);
 
   const title = (k: string) => profile.mods[k]?.title ?? k.split(':').slice(1).join(':');
+  const fileOrigin = m.files[0]?.origin;
+  const origin = fileOrigin && modOrigin(fileOrigin.site, fileOrigin.page);
   const own = report?.issues.filter((i) => i.subject === m.key || i.related.includes(m.key)) ?? [];
   const dependents = report?.dependents[m.key] ?? [];
   const groups = [
@@ -419,7 +422,9 @@ function ModInspector({ m, profile, report, onRemove }: { m: InstalledMod; profi
         <div className="grow" style={{ minWidth: 0 }}>
           <h2 className="ellipsis">{m.title}</h2>
           <div className="row" style={{ marginTop: 4, flexWrap: 'wrap' }}>
-            <span className="chip outline">{SOURCE_LABEL[m.ref.source]}</span>
+            {origin
+              ? <button className="btn sm" onClick={() => bridge.openExternal(origin.page)}>{origin.site} ↗</button>
+              : <span className="chip outline">{SOURCE_LABEL[m.ref.source]}</span>}
             <span className="mono muted">{m.version}</span>
             <ModStatus m={m} report={report} />
           </div>

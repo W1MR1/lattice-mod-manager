@@ -3,6 +3,14 @@
 import type { Dict } from '../i18n';
 
 const d: Dict = {
+  kkal520: "Mod-Name oder Link zur Nexus-Mod",
+  kogju10: "Lade das Archiv von der Website herunter. Du kannst die Mod-Seite zusammen mit dem Archiv speichern.",
+  klbelel: "Mod-Seite",
+  k10uxcw6: "Archiv auswählen",
+  k1yrbenv: "Prüfe die Adresse der Mod-Seite.",
+  k5ge5eg: "Die Mods „{0}“ und „{1}“ haben dieselbe SMAPI-UniqueID ({2}). Aktiviere nur eine Kopie.",
+  k4073mw: "Wähle den Spielordner und verwende bei der Installation den vom Mod-Autor angegebenen Pfad. Die Startdatei des Spiels lässt sich in den Einstellungen auswählen.",
+  k1m0uw0g: "Gib einen Ordner innerhalb des Spielverzeichnisses an.",
   k1p2ha27: "Kompatibilitätsprüfung bestanden",
   k1pr527m: "Hinweise vorhanden",
   k1uk6axo: "Das Spielprotokoll bestätigt bisher keinen Start mit diesem Profil.",
@@ -953,9 +961,9 @@ const d: Dict = {
   k1nzjm80: "Sammlung|Sammlungen",
   k1dnoh: "Snapshot|Snapshots",
   k1i9qx5t: "Spiel nach Namen suchen",
-  k1fkz6ig: "Dieses Spiel steht nicht in der Liste. Lattice installiert Mods für Minecraft, Skyrim SE, Fallout 4, Cyberpunk 2077, Stardew Valley und die BepInEx-Spiele aus dem Thunderstore-Katalog.",
+  k1o8dk1k: "Versuche es mit einem anderen Spielnamen.",
   knqka7h: "Die ersten {0} werden angezeigt. Gib mehr vom Namen ein.",
-  k1ntqh8w: "Und {0} weitere mit BepInEx aus dem Thunderstore-Katalog – einfach einen Namen eintippen.",
+  k3xokvv: "Der Katalog enthält weitere {0}. Gib einen Spielnamen ein.",
   k1fsr6kn: "Spiel|Spiele",
   kyucaf8: "GitHub ist kein Mod-Katalog: Jeder kann dort ein Repository veröffentlichen, und Sterne werden gefälscht. Als Mods und Cheats getarnt werden dort Programme verbreitet, die Passwörter stehlen. Installiere, was du kennst: Projekte, auf die der Mod-Autor selbst oder seine Seite bei Modrinth, Nexus oder Thunderstore verweist.",
 };

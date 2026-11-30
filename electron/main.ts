@@ -623,13 +623,13 @@ app.whenReady().then(async () => {
       if (/^https:\/\/www\.nexusmods\.com\//.test(url)) return shell.openExternal(url);
     },
     launch,
-    systemEnv((lnk) => {
+    { ...systemEnv((lnk) => {
       try {
         return shell.readShortcutLink(lnk).target || null;
       } catch {
         return null;
       }
-    }),
+    }), downloadsDir: app.getPath('downloads') },
   );
   if (purgeAll) {
     if (service.store.recovered || service.store.unreadable) {

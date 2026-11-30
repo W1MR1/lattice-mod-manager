@@ -10,6 +10,7 @@ import type { DetectedGame, GameDef, GameStore, InstallInfo, McLauncher } from '
 import { GAME_DEFS, steamLibraries } from './games';
 
 export interface DetectEnv {
+  downloadsDir?: string;
   appData: string;
   localAppData: string;
   home: string;

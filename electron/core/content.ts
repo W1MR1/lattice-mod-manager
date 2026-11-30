@@ -181,6 +181,18 @@ export async function contentIssues(def: GameDef, mods: StagedMod[], gameDir: st
         if (m) manifests.push({ mod, m });
       }
     }
+    const owners = new Map<string, StagedMod>();
+    for (const { m, mod } of manifests) {
+      if (typeof m.UniqueID !== 'string' || !m.UniqueID.trim()) continue;
+      const id = m.UniqueID.trim().toLowerCase();
+      const first = owners.get(id);
+      if (!first) owners.set(id, mod);
+      else if (first.key !== mod.key) out.push({
+        severity: 'error', code: 'duplicate', subject: mod.key, related: [first.key],
+        message: t('У модов «{0}» и «{1}» одинаковый SMAPI UniqueID ({2}). Оставьте включённой одну копию.', first.title, mod.title, m.UniqueID),
+        fix: { kind: 'disable', key: mod.key, label: t('Выключить «{0}»', mod.title) },
+      });
+    }
     const have = new Set(manifests.map((x) => x.m.UniqueID?.toLowerCase()).filter(Boolean));
     for (const { mod, m } of manifests) {
       const needs = [m.ContentPackFor?.UniqueID, ...(m.Dependencies ?? []).filter((d) => d.IsRequired !== false).map((d) => d.UniqueID)].filter((x): x is string => !!x);

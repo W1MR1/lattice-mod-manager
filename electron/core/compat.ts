@@ -280,7 +280,7 @@ export function checkCompatibility(
     if (name.length < 3) continue;
     const other = byName.get(name);
     if (!other) byName.set(name, m);
-    else if (other.ref.source !== m.ref.source)
+    else if ((other.files[0]?.origin?.site ?? other.ref.source) !== (m.files[0]?.origin?.site ?? m.ref.source))
       push({
         severity: 'warning',
         code: 'duplicate',

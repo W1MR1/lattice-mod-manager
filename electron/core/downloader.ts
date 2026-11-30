@@ -448,6 +448,11 @@ export class DownloadManager extends EventEmitter {
   }
 }
 
+export async function hasCompleteFile(file: string, size?: number): Promise<boolean> {
+  const stat = await fs.stat(file).catch(() => null);
+  return !!stat?.isFile() && stat.size > 0 && (!size || stat.size === size);
+}
+
 /** Checks the strongest hash available. Throws on mismatch. */
 export async function verify(file: string, hashes?: ModFile['hashes']): Promise<DownloadView['verified']> {
   const algo = hashes?.sha512 ? 'sha512' : hashes?.sha256 ? 'sha256' : hashes?.sha1 ? 'sha1' : hashes?.md5 ? 'md5' : null;

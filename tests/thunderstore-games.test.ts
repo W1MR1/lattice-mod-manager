@@ -12,7 +12,7 @@ import { communityDeps } from '../electron/core/sources/thunderstore';
 const tmp = (p: string) => fs.mkdtemp(path.join(os.tmpdir(), `lattice-${p}-`));
 
 describe('games from the Thunderstore list', () => {
-  const listed = GAME_DEFS.filter((d) => d.catalog);
+  const listed = GAME_DEFS.filter((d) => d.catalog && d.thunderstoreCommunity);
 
   it('there are hundreds of them and each has what Lattice needs', () => {
     expect(listed.length).toBeGreaterThan(200);
@@ -25,7 +25,7 @@ describe('games from the Thunderstore list', () => {
       for (const e of d.exe!) expect(e, d.id).toMatch(/\.exe$/i);
       expect(d.short.length, d.id).toBeGreaterThan(0);
       expect(d.short.length, d.id).toBeLessThanOrEqual(2);
-      expect(d.sources).toEqual(['thunderstore', 'local']);
+      expect(d.sources).toEqual(d.nexusDomain ? ['thunderstore', 'local', 'nexus'] : ['thunderstore', 'local']);
     }
   });
 

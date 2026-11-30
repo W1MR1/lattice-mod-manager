@@ -84,8 +84,7 @@ export function AddGameSheet({ onClose }: { onClose: () => void }) {
 
   const def = defs.find((d) => d.id === defId);
   const copies = (detected ?? []).filter((d) => d.defId === defId);
-  // Hundreds of games: the installed ones and the ones Lattice knows best are on screen,
-  // the rest of Thunderstore's list comes up when it is searched.
+  // Show installed games and built-in presets first. Search covers the entire catalogue.
   const installed = new Set((detected ?? []).map((d) => d.defId));
   const needle = q.trim().toLowerCase();
   const fits = (d: GameDef) => d.name.toLowerCase().includes(needle) || d.id.includes(needle) || (d.aliases ?? []).some((a) => a.toLowerCase().includes(needle));
@@ -154,7 +153,7 @@ export function AddGameSheet({ onClose }: { onClose: () => void }) {
                       <Radar size={12} /> {n > 1 ? t('найдено копий: {0}', n) : t('найдена')}
                     </span>
                   ) : (
-                    d.sources.filter((s) => s !== 'local').map((s) => SOURCE_LABEL[s]).join(' · ')
+                    [...d.sources.filter((s) => s !== 'local').map((s) => SOURCE_LABEL[s]), ...Object.keys(d.webPages ?? {})].join(' · ')
                   )}
                 </small>
               </span>
@@ -162,10 +161,10 @@ export function AddGameSheet({ onClose }: { onClose: () => void }) {
           );
         })}
       </div>
-      {shown.length === 0 && <span className="muted">{t('Такой игры в списке нет. Lattice ставит моды для Minecraft, Skyrim SE, Fallout 4, Cyberpunk 2077, Stardew Valley и игр на BepInEx из каталога Thunderstore.')}</span>}
+      {shown.length === 0 && <span className="muted">{t('Попробуйте другое название игры.')}</span>}
       {hiddenCount > 0 && (
         <span className="faint" style={{ fontSize: 'var(--fs-sm)' }}>
-          {needle ? t('Показаны первые {0}. Уточните название.', shown.length) : t('И ещё {0} на BepInEx из каталога Thunderstore — начните вводить название.', plural(hiddenCount, 'игра', 'игры', 'игр'))}
+          {needle ? t('Показаны первые {0}. Уточните название.', shown.length) : t('В каталоге ещё {0}. Введите название игры.', plural(hiddenCount, 'игра', 'игры', 'игр'))}
         </span>
       )}
       {def && (
@@ -177,6 +176,7 @@ export function AddGameSheet({ onClose }: { onClose: () => void }) {
               {def.kind === 'minecraft' && <span className="faint" style={{ fontSize: 'var(--fs-sm)' }}>{t('Моды попадут в папку mods выбранного экземпляра — выберите тот, через который вы играете.')}</span>}
             </div>
           )}
+          {def.catalog && def.notes && <p className="muted">{t(def.notes)}</p>}
           <div className="form-grid">
             <label htmlFor="gpath">{def.kind === 'minecraft' ? t('Папка экземпляра') : t('Папка игры')}</label>
             <div className="row">

@@ -1,3 +1,4 @@
+import { validModFolder } from '../../shared/web-mods';
 import { useState } from 'react';
 import { Check, FolderTree } from 'lucide-react';
 import type { LayoutChoice, LayoutPrompt } from '../../shared/types';
@@ -34,7 +35,7 @@ export function LayoutPicker({ prompt, position, onDone, onCancel }: { prompt: L
   const whole = prompt.choice.roots.includes('');
   const [picked, setPicked] = useState<string[]>(whole ? [] : prompt.choice.roots);
   const [all, setAll] = useState(whole);
-  const [dest, setDest] = useState<string>(prompt.choice.dest ?? (prompt.reason === 'unknown' ? (prompt.dests[0]?.id ?? '') : AUTO));
+  const [dest, setDest] = useState<string>(prompt.choice.dest ?? (prompt.reason === 'unknown' || prompt.dests.some(d => d.custom) ? (prompt.dests[0]?.id ?? '') : AUTO));
   const toggle = (path: string) => {
     setAll(false);
     setPicked((cur) => (cur.includes(path) ? cur.filter((p) => p !== path) : [...cur, path]));
@@ -62,7 +63,7 @@ export function LayoutPicker({ prompt, position, onDone, onCancel }: { prompt: L
           <button className="btn ghost" onClick={onCancel}>
             {t('Отмена')}
           </button>
-          <button className="btn primary" disabled={!all && picked.length === 0} onClick={() => onDone({ roots: all ? [''] : prompt.options.map((o) => o.path).filter((p) => picked.includes(p)), dest: dest === AUTO ? undefined : dest })}>
+          <button className="btn primary" disabled={(!all && picked.length === 0) || (prompt.dests.some(d => d.custom) && !validModFolder(dest))} onClick={() => onDone({ roots: all ? [''] : prompt.options.map((o) => o.path).filter((p) => picked.includes(p)), dest: dest === AUTO ? undefined : dest })}>
             <Check size={15} /> {t('Установить')}
           </button>
         </>
@@ -103,14 +104,16 @@ export function LayoutPicker({ prompt, position, onDone, onCancel }: { prompt: L
       </div>
       <label className="col" style={{ gap: 6 }}>
         <span className="label">{t('Куда положить')}</span>
-        <select className="select" value={dest} onChange={(e) => setDest(e.target.value)}>
+        {prompt.dests.some(d => d.custom) ? (
+          <input className="input mono" value={dest} onChange={e => setDest(e.target.value)} placeholder={t('Папка игры (как в архиве)')} />
+        ) : <select className="select" value={dest} onChange={(e) => setDest(e.target.value)}>
           {prompt.reason !== 'unknown' && <option value={AUTO}>{t('Как решит Lattice (по правилам игры)')}</option>}
           {prompt.dests.map((d) => (
             <option key={d.id} value={d.id}>
               {d.label}
             </option>
           ))}
-        </select>
+        </select>}
       </label>
     </Modal>
   );

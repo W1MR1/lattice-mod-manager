@@ -24,7 +24,7 @@ export interface NxmLink {
 
 /** nxm://skyrimspecialedition/mods/12604/files/35407?key=…&expires=…&user_id=… */
 export function parseNxm(url: string): NxmLink | null {
-  const m = /^nxm:\/\/([a-z0-9]+)\/mods\/(\d+)\/files\/(\d+)(?:\?(.*))?$/i.exec(url.trim());
+  const m = /^nxm:\/\/([a-z0-9][a-z0-9.';-]*)\/mods\/(\d+)\/files\/(\d+)(?:\?(.*))?$/i.exec(url.trim());
   if (!m) return null;
   const q = new URLSearchParams(m[4] ?? '');
   return {
@@ -38,7 +38,7 @@ export function parseNxm(url: string): NxmLink | null {
 
 /** nexus://<domain>/<modId>/<fileId> — how Lattice stores a Nexus file before a link is issued. */
 export function parseNexusUrl(url: string): { domain: string; modId: number; fileId: number } | null {
-  const m = /^nexus:\/\/([a-z0-9]+)\/(\d+)\/(\d+)$/i.exec(url);
+  const m = /^nexus:\/\/([a-z0-9][a-z0-9.';-]*)\/(\d+)\/(\d+)$/i.exec(url);
   return m ? { domain: m[1].toLowerCase(), modId: Number(m[2]), fileId: Number(m[3]) } : null;
 }
 
@@ -71,6 +71,7 @@ export class NexusSource implements SourceAdapter {
   constructor(
     private apiKey: () => string | undefined,
     private domainOf: (gameDefId: string) => string | undefined,
+    private idOf: (gameDefId: string) => number | undefined = () => undefined,
   ) {}
 
   private async gql<T>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
@@ -105,10 +106,17 @@ export class NexusSource implements SourceAdapter {
   }
 
   async search(q: SearchQuery): Promise<SearchResult> {
-    if (q.kind === 'modpack') return this.collections(q);
     const domain = this.domain(q.ctx);
-    const filter: Record<string, unknown> = { gameDomainName: [{ value: domain }], adultContent: [{ value: false }] };
-    if (q.text.trim()) filter.name = [{ value: q.text.trim(), op: 'WILDCARD' }];
+    const query = q.text.trim();
+    const page = /^https:\/\/(?:www\.)?nexusmods\.com\/(?:games\/)?([a-z0-9.';-]+)\/mods\/(\d+)\/?(?:[?#].*)?$/i.exec(query);
+    if (page && page[1].toLowerCase() !== domain.toLowerCase()) return { total: 0, hits: [], offset: 0 };
+    if (q.kind === 'modpack' && !page) return this.collections(q);
+    const gameId = this.idOf(q.ctx.gameDefId);
+    const filter: Record<string, unknown> = { adultContent: [{ value: false }] };
+    if (gameId) filter.gameId = [{ value: String(gameId) }];
+    else filter.gameDomainName = [{ value: domain }];
+    if (page) filter.modId = [{ value: page[2] }];
+    else if (query) filter.name = [{ value: query, op: 'WILDCARD' }];
     const data = await this.gql<{ mods: { totalCount: number; nodes: GqlMod[] } }>(
       `query($filter: ModsFilter, $sort: [ModsSort!], $offset: Int, $count: Int) {
         mods(filter: $filter, sort: $sort, offset: $offset, count: $count) {
@@ -126,7 +134,16 @@ export class NexusSource implements SourceAdapter {
     return { total: data.mods.totalCount, offset: q.offset ?? 0, hits: data.mods.nodes.map((m) => toProject(domain, m)) };
   }
 
-  private async mod(domain: string, modId: number): Promise<GqlMod | null> {
+  private async mod(domain: string, modId: number, ctx?: GameContext): Promise<GqlMod | null> {
+    const gameId = ctx && this.domainOf(ctx.gameDefId) === domain ? this.idOf(ctx.gameDefId) : undefined;
+    if (gameId) {
+      const data = await this.gql<{ mod: GqlMod | null }>(
+        `query($gameId: ID!, $modId: ID!) { mod(gameId: $gameId, modId: $modId) {
+          modId gameId name summary author downloads thumbnailUrl pictureUrl updatedAt version
+          modRequirements { nexusRequirements { nodes { modId gameId modName externalRequirement } } }
+        } }`, { gameId, modId });
+      return data.mod;
+    }
     const data = await this.gql<{ legacyModsByDomain: { nodes: GqlMod[] } }>(
       `query($ids: [CompositeDomainWithIdInput!]!) {
         legacyModsByDomain(ids: $ids) { nodes {
@@ -214,9 +231,9 @@ export class NexusSource implements SourceAdapter {
     return out;
   }
 
-  async versions(ref: ModRef): Promise<ModVersion[]> {
+  async versions(ref: ModRef, ctx?: GameContext): Promise<ModVersion[]> {
     const [domain, id] = ref.projectId.split('/');
-    const mod = await this.mod(domain, Number(id));
+    const mod = await this.mod(domain, Number(id), ctx);
     if (!mod) return [];
     const data = await this.gql<{ modFiles: GqlFile[] }>(
       `query($modId: ID!, $gameId: ID!) { modFiles(modId: $modId, gameId: $gameId) { fileId name version category sizeInBytes date uri primary } }`,
@@ -242,9 +259,9 @@ export class NexusSource implements SourceAdapter {
       }));
   }
 
-  async project(ref: ModRef): Promise<ModProject | null> {
+  async project(ref: ModRef, ctx?: GameContext): Promise<ModProject | null> {
     const [domain, id] = ref.projectId.split('/');
-    const mod = await this.mod(domain, Number(id));
+    const mod = await this.mod(domain, Number(id), ctx);
     return mod ? toProject(domain, mod) : null;
   }
 

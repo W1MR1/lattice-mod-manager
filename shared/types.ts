@@ -25,6 +25,7 @@ export interface DepDecl {
 }
 
 export interface ModFile {
+  origin?: import('./web-mods').ModOrigin;
   url: string;
   filename: string;
   size?: number;
@@ -97,6 +98,8 @@ export interface GameDef {
   notes?: string;
   /** game domain on Nexus Mods, e.g. "skyrimspecialedition" */
   nexusDomain?: string;
+  nexusGameId?: number;
+  webPages?: Partial<Record<import('./web-mods').ModSite, string>>;
   /** GitHub search stays within the game: words every hit must mention, and a curated list */
   github?: { keywords: string; featured?: { repo: string; requires?: string[] }[] };
   /** Bethesda load order: plugins.txt under %LOCALAPPDATA%\<folder> */
@@ -109,7 +112,7 @@ export interface GameDef {
   steamFolder?: string;
   /** other names people search the game by */
   aliases?: string[];
-  /** taken from Thunderstore's list of games rather than written by hand */
+  /** imported from a game catalogue */
   catalog?: boolean;
 }
 
@@ -168,7 +171,7 @@ export interface LayoutPrompt {
   /** `variants`: several alternatives; `unknown`: nothing Lattice recognises; `extras`: the user asked to look again */
   reason: 'variants' | 'unknown' | 'extras';
   options: LayoutOption[];
-  dests: { id: string; label: string }[];
+  dests: { id: string; label: string; custom?: boolean }[];
   /** previous or suggested answer */
   choice: LayoutChoice;
 }

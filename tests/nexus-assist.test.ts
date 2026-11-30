@@ -1,6 +1,7 @@
 // Nexus without Premium and without a key: the user downloads a file in the
 // browser, Lattice takes it from the downloads folder and the install goes on.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -59,7 +60,7 @@ async function setup() {
   svc.store.state.collections.push(c);
   const plan = await svc.planCollection(g.activeProfileId, c.id);
   const tick = () => (svc as unknown as { nexusAssist: { tick(): Promise<void> } }).nexusAssist.tick();
-  return { svc, g, game, downloads, arc, size, plan, tick };
+  return { svc, g, home, game, downloads, arc, size, plan, tick };
 }
 
 describe('Nexus files for a free account', () => {
@@ -77,6 +78,7 @@ describe('Nexus files for a free account', () => {
     // a download still running, another archive, and then the real file under the name a browser gives a second copy
     await write(path.join(downloads, 'Pack-1-1-0-1700000000.zip.crdownload'), 'half');
     await write(path.join(downloads, 'Other-9-1-0-1700000001.zip'), 'other');
+    await fs.copyFile(arc, path.join(downloads, 'Wrong-variant-1-2-0-1700000001.zip'));
     await tick();
     expect(events).toEqual([]);
     await fs.copyFile(arc, path.join(downloads, 'Pack-1-1-0-1700000000 (1).zip'));
@@ -101,6 +103,19 @@ describe('Nexus files for a free account', () => {
     expect(await exists(arc)).toBe(true); // the user's own file stays where it was
     await svc.applyPlan(plan.id);
     expect(await exists(path.join(game, 'Mods', 'Pack', 'manifest.json'))).toBe(true);
+  });
+
+  it('recovers from a truncated cached file on a keyless installation', async () => {
+    const { svc, home, plan, arc } = await setup();
+    const id = createHash('sha1').update('nexus://stardewvalley/1/2').digest('hex');
+    const cached = path.join(home, 'data', 'downloads', id.slice(0, 2), id, path.basename(arc));
+    await write(cached, 'partial download');
+    expect(await svc.nexusPickup(plan.id, true)).toMatchObject([{ fileId: 2, state: 'waiting' }]);
+    await expect(svc.applyPlan(plan.id)).rejects.toThrow(/Nexus/);
+    await svc.nexusProvide(plan.id, 2, arc);
+    expect(await fs.readFile(cached)).toEqual(await fs.readFile(arc));
+    expect(await svc.nexusNeeds(plan.id)).toEqual([]);
+    await svc.applyPlan(plan.id);
   });
 
   it('lets a mod be left out of the plan', async () => {

@@ -6,10 +6,11 @@
 // link the site sent), checks it is the file the plan asked for, and goes on.
 // Nothing here goes around Nexus' rules or its speed limit.
 import fs from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import type { ModFile, NexusNeed } from '../../shared/types';
 import { archiveKind } from './archives';
-import { parseNexusArchiveName } from './importers';
+import { hasCompleteFile } from './downloader';
 import { parseNexusUrl, type NxmLink } from './sources/nexus';
 import { t } from '../../shared/i18n';
 
@@ -40,6 +41,20 @@ interface Pickup {
 
 const LOOK_EVERY = 1500;
 
+async function copyToCache(source: string, dest: string, expectedSize: number) {
+  const temporary = `${dest}.${randomUUID()}.tmp`;
+  try {
+    await fs.copyFile(source, temporary);
+    const copied = await fs.stat(temporary);
+    if (copied.size !== expectedSize || !copied.size) {
+      throw new Error(t('Это другой файл: у «{0}» на Nexus размер {1} байт, а у выбранного — {2}.', path.basename(dest), expectedSize, copied.size));
+    }
+    await fs.rename(temporary, dest);
+  } finally {
+    await fs.rm(temporary, { force: true });
+  }
+}
+
 export class NexusAssist {
   private pickups = new Map<string, Pickup>();
   private timer: NodeJS.Timeout | null = null;
@@ -48,7 +63,7 @@ export class NexusAssist {
   constructor(private host: NexusHost) {}
 
   private async cached(f: ModFile): Promise<boolean> {
-    return !!(await fs.stat(this.host.cachePath(f)).catch(() => null))?.isFile();
+    return hasCompleteFile(this.host.cachePath(f), f.size);
   }
 
   /** Nexus files of a plan that Lattice cannot fetch by itself: no Premium, and no download key from the site yet. */
@@ -110,9 +125,9 @@ export class NexusAssist {
     if (/\.(crdownload|part|partial|tmp|download)$/i.test(name) || !archiveKind(name)) return false;
     // browsers add " (1)" to a name that is taken
     const plain = name.replace(/ \(\d+\)(?=\.[^.]+$)/, '').toLowerCase();
-    if (plain === need.filename.toLowerCase()) return true;
-    const ids = parseNexusArchiveName(plain.replace(/\.[^.]+$/, ''));
-    return !!ids && ids.modId === need.modId && !!need.size;
+    // Different variants of a mod can have the same size and Nexus mod ID.
+    // Only the expected filename identifies the automatic pickup candidate.
+    return plain === need.filename.toLowerCase();
   }
 
   /** One look into the downloads folder: finished files that plans wait for move into Lattice's cache. */
@@ -146,8 +161,9 @@ export class NexusAssist {
           if (!whole) continue;
           const dest = this.host.cachePath(file);
           await fs.mkdir(path.dirname(dest), { recursive: true });
-          await fs.rename(from, dest).catch(async () => {
-            await fs.copyFile(from, dest);
+          await fs.rename(from, dest).catch(async (err: NodeJS.ErrnoException) => {
+            if (err.code !== 'EXDEV') throw err;
+            await copyToCache(from, dest, st.size);
             await fs.rm(from, { force: true });
           });
           need.state = 'found';
@@ -170,7 +186,7 @@ export class NexusAssist {
     if (need.size && st.size !== need.size) throw new Error(t('Это другой файл: у «{0}» на Nexus размер {1} байт, а у выбранного — {2}.', need.filename, need.size, st.size));
     const dest = this.host.cachePath(file);
     await fs.mkdir(path.dirname(dest), { recursive: true });
-    await fs.copyFile(source, dest);
+    await copyToCache(source, dest, st.size);
     need.state = 'found';
     this.host.changed(planId, p.needs);
     return p.needs;

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { path7za } from '7zip-bin';
 import { describe, expect, it } from 'vitest';
+import { GAME_DEFS } from '../electron/core/games';
 import { Service } from '../electron/core/service';
 import type { InstalledMod } from '../shared/types';
 
@@ -247,5 +248,51 @@ describe('Cyberpunk 2077: two variants packed as loose files with the same names
     await svc.applyPlan(plan.id);
     expect(['four', 'two']).toContain(await fs.readFile(path.join(game, 'archive', 'pc', 'mod', 'hair.archive'), 'utf8'));
     expect(toasts.join('\n')).toMatch(/вариант|variant/i);
+  });
+});
+
+describe('mods downloaded in the browser', () => {
+  it('keeps the original source through installation, reload and purge', async () => {
+    const home = await tmp('browser');
+    const game = path.join(home, 'game');
+    await fs.mkdir(game);
+    const open = () => new Service(path.join(home, 'state.json'), path.join(home, 'data'));
+    const svc = open();
+    const def = GAME_DEFS.find(d => d.nexusDomain === 'mindustry')!;
+    const g = await svc.addGame(def.id, game);
+    const arc = await zip('test.zip', { 'Wrapper/mod.json': '{ "name": "sample" }' });
+    const origin = { site: 'ModWorkshop' as const, page: 'https://modworkshop.net/mod/42' };
+    const plan = await svc.importLocal(g.activeProfileId, [arc], origin);
+    const { layout } = await svc.inspectPlan(plan.id);
+    expect(layout[0].choice.roots).toEqual(['']);
+    const result = await svc.applyPlan(plan.id, false, {}, { [layout[0].key]: { roots: ['Wrapper/'], dest: 'config/mods/sample' } });
+    expect(result.applied).toBe(1);
+    const deployed = path.join(game, 'config/mods/sample/mod.json');
+    expect(await fs.readFile(deployed, 'utf8')).toContain('sample');
+    await svc.store.flush();
+    const reloaded = open();
+    expect(reloaded.state().profiles[0].mods[layout[0].key].files[0].origin).toEqual(origin);
+    await reloaded.purge(g.id);
+    expect(await exists(deployed)).toBe(false);
+    expect(await exists(arc)).toBe(true);
+  });
+
+  it('checks SMAPI dependencies and duplicate IDs across differently named archives and sites', async () => {
+    const home = await tmp('mixed-sites');
+    const game = path.join(home, 'Stardew Valley');
+    await write(path.join(game, 'StardewModdingAPI.exe'));
+    const svc = new Service(path.join(home, 'state.json'), path.join(home, 'data'));
+    const g = await svc.addGame('stardewvalley', game);
+    async function add(name: string, site: 'AyakaMods' | 'ModWorkshop', manifest: object) {
+      const archive = await zip(name + '.zip', { [name + '/manifest.json']: JSON.stringify(manifest) });
+      const p = await svc.importLocal(g.activeProfileId, [archive], { site, page: site === 'AyakaMods' ? 'https://ayakamods.com/' : 'https://modworkshop.net/' });
+      expect((await svc.applyPlan(p.id)).applied).toBe(1);
+    }
+    await add('Content', 'AyakaMods', { UniqueID: 'qa.content', ContentPackFor: { UniqueID: 'qa.engine' } });
+    expect((await svc.compat(g.activeProfileId)).issues.some(i => i.code === 'jar-dependency')).toBe(true);
+    await add('Engine', 'ModWorkshop', { UniqueID: 'qa.engine' });
+    expect((await svc.compat(g.activeProfileId)).errors).toBe(0);
+    await add('Repack', 'AyakaMods', { UniqueID: 'QA.Engine' });
+    expect((await svc.compat(g.activeProfileId)).issues).toContainEqual(expect.objectContaining({ code: 'duplicate', severity: 'error' }));
   });
 });

@@ -36,10 +36,11 @@ import { defaultChoices, validateChoices, type FileState, type FomodChoices } fr
 import { checkCompatibility, withIssues, type DepInfo, type PluginCheck, type PluginInfo } from './compat';
 import { contentIssues, smapiNames, type StagedMod } from './content';
 import { logFindings, readGameLogs, type LogSubject } from './gamelog';
+import { modOrigin, type ModOrigin } from '../../shared/web-mods';
 import { collectionClosure, fromProfile, importMrpack, parseCollection, slugId, type CollectionMeta } from './collections';
 import { computeOverlaps, deploy, deployDrift, forgetStaged, ownedFiles, ownedPaths, purge, stagedFiles, type DeployFailure, type DeployOptions } from './deployer';
 import { jarView, mergeJarMeta, readJarMeta, type JarMeta } from './jarmeta';
-import { DownloadManager, hashFile } from './downloader';
+import { DownloadManager, hashFile, hasCompleteFile } from './downloader';
 import { checkLocalInput, directoryHash, localKind, localPath } from './local-input';
 import { archiveKind, listArchive, readEntry } from './archives';
 import { GAME_DEFS, gameDef } from './games';
@@ -898,7 +899,7 @@ export class Service extends EventEmitter {
     const dest = this.cachePath(f);
     // A finished download is renamed from .part only when complete, so an existing
     // file is whole; files with hashes are re-verified by the downloader instead.
-    if (!(f.hashes.sha1 || f.hashes.sha256 || f.hashes.sha512) && (await fs.stat(dest).catch(() => null))?.isFile()) return dest;
+    if (!(f.hashes.sha1 || f.hashes.sha256 || f.hashes.sha512) && await hasCompleteFile(dest, f.size)) return dest;
     const nexus = parseNexusUrl(f.url);
     if (nexus) {
       const nxm = this.nxmKeys.get(`${nexus.domain}/${nexus.modId}/${nexus.fileId}`);
@@ -913,7 +914,7 @@ export class Service extends EventEmitter {
         if (archiveKind(real)) f.filename = real;
       }
       const ndest = this.cachePath(f);
-      if ((await fs.stat(ndest).catch(() => null))?.isFile() && !(f.hashes.sha1 || f.hashes.sha256 || f.hashes.sha512 || f.hashes.md5)) return ndest;
+      if (!(f.hashes.sha1 || f.hashes.sha256 || f.hashes.sha512 || f.hashes.md5) && await hasCompleteFile(ndest, f.size)) return ndest;
       // Free accounts are limited by Nexus per connection; one connection keeps within their terms.
       const premium = this.settings.nexusUser?.premium === true;
       return this.downloads.enqueue({ url, dest: ndest, title, size: f.size, hashes: f.hashes, maxConnections: premium ? undefined : 1, gameId }).done;
@@ -988,7 +989,7 @@ export class Service extends EventEmitter {
             reason: lay.ask.reason,
             options: lay.ask.options,
             dests: lay.ask.dests,
-            choice: { roots: lay.ask.options.filter((o) => o.suggested).map((o) => o.path), dest: lay.ask.reason === 'unknown' ? lay.ask.dests[0]?.id : undefined },
+            choice: { roots: lay.ask.dests.some(d => d.custom) ? [''] : lay.ask.options.filter((o) => o.suggested).map((o) => o.path), dest: lay.ask.reason === 'unknown' ? lay.ask.dests[0]?.id : undefined },
           });
         }
       }),
@@ -1245,13 +1246,15 @@ export class Service extends EventEmitter {
     this.changed();
   }
 
-  async importLocal(profileId: string, paths: string[]): Promise<InstallPlan> {
+  async importLocal(profileId: string, paths: string[], source?: ModOrigin): Promise<InstallPlan> {
+    const origin = source && modOrigin(source.site, source.page);
+    if (source && !origin) throw new Error(t('Проверьте адрес страницы мода.'));
     const requests: PlanRequest[] = [];
     for (const p of paths) {
       const st = await fs.stat(p);
       const base = path.basename(p);
       const title = st.isDirectory() ? base : base.replace(/\.[^.]+$/, '');
-      const projectId = slugId(title, p);
+      const projectId = slugId(title, origin ? JSON.stringify([this.profile(profileId).context.gameDefId, origin.page, base]) : p);
       const ref: ModRef = { source: 'local', projectId };
       const digest = st.isDirectory() ? await directoryHash(p) : await hashFile(p, 'sha256');
       const versionId = digest.slice(0, 20);
@@ -1263,7 +1266,7 @@ export class Service extends EventEmitter {
         gameVersions: [],
         loaders: [],
         published: new Date(st.mtimeMs).toISOString(),
-        files: [{ url: pathToFileURL(p).href, filename: base, size: st.isDirectory() ? undefined : st.size, hashes: st.isDirectory() ? {} : { sha256: digest }, directoryHash: st.isDirectory() ? digest : undefined, primary: true }],
+        files: [{ ...(origin ? { origin } : {}), url: pathToFileURL(p).href, filename: base, size: st.isDirectory() ? undefined : st.size, hashes: st.isDirectory() ? {} : { sha256: digest }, directoryHash: st.isDirectory() ? digest : undefined, primary: true }],
         deps: [],
       };
       const k = keyOf(ref);
@@ -2178,7 +2181,7 @@ export class Service extends EventEmitter {
     // a file some plan is waiting for: it downloads now and the plan goes on, no new plan opens
     if (await this.nexusAssist.offer(link)) return null;
     const s = this.store.state;
-    const candidates = s.games.filter((g) => gameDef(g.defId)?.nexusDomain === link.domain);
+    const candidates = s.games.filter((g) => gameDef(g.defId)?.nexusDomain?.toLowerCase() === link.domain);
     const game = candidates.find((g) => g.id === s.activeGameId) ?? candidates[0];
     if (!game) throw new Error(t('Игра {0} не добавлена в Lattice', link.domain));
     if (s.activeGameId !== game.id) {
@@ -2216,7 +2219,7 @@ export class Service extends EventEmitter {
 
   /** The folder the browser saves downloads to. */
   pickupFolder(): string {
-    return this.settings.pickupDir || path.join(this.env.home, 'Downloads');
+    return this.settings.pickupDir || this.env.downloadsDir || path.join(this.env.home, 'Downloads');
   }
 
   /** Nexus files of a plan that Lattice cannot fetch by itself: no Premium, and no download key from the site yet. */

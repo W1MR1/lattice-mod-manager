@@ -36,7 +36,7 @@ export class Sources {
   ) {
     this.thunderstore = new ThunderstoreSource(cacheDir, gameDef);
     this.github = new GithubSource(githubToken);
-    this.nexus = new NexusSource(nexusKey, (id) => gameDef(id)?.nexusDomain);
+    this.nexus = new NexusSource(nexusKey, (id) => gameDef(id)?.nexusDomain, (id) => gameDef(id)?.nexusGameId);
     this.curseforge = new CurseForgeSource(curseforgeKey);
     this.modrinth.token = modrinthToken;
   }

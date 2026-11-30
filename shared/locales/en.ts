@@ -3,6 +3,14 @@
 import type { Dict } from '../i18n';
 
 const d: Dict = {
+  kkal520: "Mod name or Nexus mod URL",
+  kogju10: "Download the archive from the site. You can save the mod page with it.",
+  klbelel: "Mod page",
+  k10uxcw6: "Choose archive",
+  k1yrbenv: "Check the mod page address.",
+  k5ge5eg: "The mods “{0}” and “{1}” share the SMAPI UniqueID {2}. Enable only one copy.",
+  k4073mw: "Choose the game folder, then use the path specified by the mod author when installing. You can select the game executable in Settings.",
+  k1m0uw0g: "Enter a folder inside the game directory.",
   k1p2ha27: "Compatibility check passed",
   k1pr527m: "Warnings found",
   k1uk6axo: "The game log has not yet confirmed a run with this profile.",
@@ -953,9 +961,9 @@ const d: Dict = {
   k1nzjm80: "collection|collections",
   k1dnoh: "snapshot|snapshots",
   k1i9qx5t: "Find a game by name",
-  k1fkz6ig: "No such game in the list. Lattice installs mods for Minecraft, Skyrim SE, Fallout 4, Cyberpunk 2077, Stardew Valley and the BepInEx games of the Thunderstore catalogue.",
+  k1o8dk1k: "Try another game name.",
   knqka7h: "Showing the first {0}. Type more of the name.",
-  k1ntqh8w: "And {0} more on BepInEx from the Thunderstore catalogue — start typing a name.",
+  k3xokvv: "The catalogue has {0} more. Enter a game name to search.",
   k1fsr6kn: "game|games",
   kyucaf8: "GitHub is not a mod catalogue: anyone can publish a repository, and stars get faked. Programs that steal passwords are spread there disguised as mods and cheats. Install what you know: projects linked by the mod's own author or its page on Modrinth, Nexus or Thunderstore.",
 };

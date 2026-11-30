@@ -6,6 +6,10 @@ import { execFile } from 'node:child_process';
 import type { GameDef } from '../../shared/types';
 import { tk } from '../../shared/i18n';
 import catalog from './thunderstore-games.json';
+import ayakaGames from './ayaka-games.json';
+import modWorkshopGames from './modworkshop-games.json';
+import { MOD_SITES } from '../../shared/web-mods';
+import nexusCatalog from './nexus-games.json';
 
 export const GAME_DEFS: GameDef[] = [
   {
@@ -185,6 +189,53 @@ export const GAME_DEFS: GameDef[] = [
       aliases: g.also,
       catalog: true,
     });
+  }
+}
+
+// Keep existing profile IDs and game-specific installers when adding a Nexus listing.
+{
+  const normalize = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+  const byDomain = new Map(GAME_DEFS.filter((d) => d.nexusDomain).map((d) => [d.nexusDomain!, d]));
+  const byName = new Map(GAME_DEFS.map((d) => [normalize(d.name), d]));
+  byName.set('minecraft', GAME_DEFS.find((d) => d.id === 'minecraft')!);
+  const genericNotes = tk('Выберите папку игры. При установке укажите путь из инструкции автора мода. Файл запуска игры можно выбрать в настройках.');
+  for (const g of nexusCatalog.games) {
+    const existing = byDomain.get(g.domain) ?? byName.get(normalize(g.name));
+    if (existing && (!existing.nexusDomain || existing.nexusDomain === g.domain)) {
+      existing.nexusDomain = g.domain;
+      existing.nexusGameId = g.id;
+      if (!existing.sources.includes('nexus')) existing.sources.push('nexus');
+      continue;
+    }
+    GAME_DEFS.push({
+      id: `nexus-${g.id}`, name: g.name, short: Array.from(g.name).slice(0, 2).join('').toUpperCase(),
+      hue: g.id % 360, kind: 'generic', catalog: true, sources: ['nexus', 'local'],
+      nexusDomain: g.domain, nexusGameId: g.id, deployDir: '',
+      notes: genericNotes,
+    });
+  }
+  // Only attach a web page to an unambiguous title; different editions can share a title.
+  const titles = new Map<string, GameDef | null>();
+  for (const def of GAME_DEFS) {
+    const key = normalize(def.name);
+    titles.set(key, titles.has(key) ? null : def);
+  }
+  for (const [site, games] of [['AyakaMods', ayakaGames], ['ModWorkshop', modWorkshopGames]] as const) {
+    for (const game of games) {
+      const key = normalize(game.name);
+      let def = titles.get(key);
+      if (!def || def.webPages?.[site]) {
+        const slug = game.path.split('/').filter(Boolean).pop()!;
+        def = {
+          id: site === 'AyakaMods' ? `ayaka-${slug.split('.').pop()}` : `modworkshop-${slug}`,
+          name: game.name, short: Array.from(game.name).slice(0, 2).join('').toUpperCase(),
+          hue: 196, kind: 'generic', catalog: true, deployDir: '', sources: ['local'], notes: genericNotes,
+        };
+        GAME_DEFS.push(def);
+        if (!titles.has(key)) titles.set(key, def);
+      }
+      (def.webPages ??= {})[site] = new URL(game.path, MOD_SITES[site]).href;
+    }
   }
 }
 

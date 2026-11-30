@@ -15,6 +15,10 @@ A Windows mod manager. Keep a separate mod list for each profile, check dependen
 
 ![Home: the build's score, what the game said and what to fix](docs/img/en/home.png)
 
+## 0.4.2b prerelease
+
+The catalogue lists 6,054 games. Paste a Nexus mod link in Discover or import an archive from AyakaMods, ModWorkshop or mod.io. Free Nexus users confirm their download in the browser. [Windows installer and test results](https://github.com/W1MR1/lattice-mod-manager/releases/tag/v0.4.2-b)
+
 ## What's new in 0.4.2a
 
 When you return to Lattice after playing, the home screen reads the game log again. A slower, earlier check can no longer overwrite the new report. We tested this with Ravenfield Beta 5 on Windows: a test plugin ran in the main menu, and Lattice picked up its log.
@@ -96,6 +100,8 @@ Before applying it takes a snapshot, so any change rolls back with one button.
 
 Lattice finds games from Steam, GOG, Epic and Xbox by itself.
 
+The test build lists 6,054 games, including 5,810 games with mods on Nexus. For games without a built-in installation rule, choose the folder specified by the mod author. If Lattice cannot find the game executable, select it in Settings.
+
 ## Getting started
 
 1. Download `Lattice-Setup-…exe` from the [releases page](https://github.com/W1MR1/lattice-mod-manager/releases/latest)
@@ -112,8 +118,9 @@ From then on Lattice updates itself and asks before every update.
 ## Where mods come from
 
 Modrinth, CurseForge, Thunderstore, Nexus Mods, GitHub Releases, GameBanana and
-files from disk. Only sites where the mod was published by its author and where
-the file can be checked.
+files from disk. In the test build, Discover can also open AyakaMods,
+ModWorkshop or mod.io and import the downloaded archive into your profile.
+You can keep the mod's page link alongside it.
 
 There are no torrents, no Nexus “mirrors” and no re-upload sites in Lattice, and
 there will not be: a file from there cannot be verified, and that is the most

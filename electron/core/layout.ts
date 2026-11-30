@@ -9,6 +9,7 @@
 //
 // Everything here is pure: names in, a plan out. No file is touched.
 import type { GameDef, LayoutChoice, LayoutOption } from '../../shared/types';
+import { validModFolder } from '../../shared/web-mods';
 import { t } from '../../shared/i18n';
 
 export type { LayoutChoice, LayoutOption } from '../../shared/types';
@@ -20,6 +21,7 @@ export const GAME_ROOT = '__game_root__';
 export const TOP_FILES = './';
 
 export interface LayoutDest {
+  custom?: boolean;
   id: string;
   label: string;
 }
@@ -543,7 +545,7 @@ function bepinexPlan(names: string[], mod: string, choice?: LayoutChoice): Layou
 
 /** Whether Lattice knows how this game reads mods, beyond unpacking archives as they are. */
 export function hasLayout(def: GameDef): boolean {
-  return def.kind === 'bepinex' || def.id === 'stardewvalley' || !!MODELS[def.id];
+  return (def.catalog === true && def.kind === 'generic') || def.kind === 'bepinex' || def.id === 'stardewvalley' || !!MODELS[def.id];
 }
 
 /**
@@ -557,6 +559,20 @@ export function planLayout(def: GameDef, rawNames: string[], modName: string, ch
   if (def.id === 'stardewvalley') return stardewPlan(names, mod, choice);
   const model = MODELS[def.id];
   if (model) return modelPlan(model, def, names, mod, choice);
+  if (def.catalog && def.kind === 'generic') {
+    const plan = emptyPlan();
+    const dest = (choice?.dest ?? '').replace(/\\/g, '/');
+    if (!validModFolder(dest)) throw new Error(t('Укажите папку внутри каталога игры.'));
+    const roots = choice?.roots.length ? choice.roots : [''];
+    for (const root of roots) {
+      for (const name of names.filter((n) => under(n, root))) {
+        const rel = relTo(name, root);
+        plan.map.set(name, dest ? `${dest}/${rel}` : rel);
+      }
+    }
+    if (!choice) plan.ask = { reason: 'unknown', options: topOptions(names), dests: layoutDests(def) };
+    return plan;
+  }
   // a game Lattice has no picture of: as before — one wrapper folder comes off
   const plan = emptyPlan();
   const tops = new Set(names.map((n) => firstSeg(n).seg));
@@ -571,6 +587,7 @@ export function planLayout(def: GameDef, rawNames: string[], modName: string, ch
 export function layoutDests(def: GameDef): LayoutDest[] {
   if (def.kind === 'bepinex') return BEPINEX_DESTS();
   if (def.id === 'stardewvalley') return STARDEW_DESTS();
+  if (def.catalog && def.kind === 'generic') return [{ id: '', label: t('Папка игры (как в архиве)'), custom: true }];
   return MODELS[def.id]?.dests() ?? [{ id: '', label: t('Папка модов игры (как в архиве)') }];
 }
 

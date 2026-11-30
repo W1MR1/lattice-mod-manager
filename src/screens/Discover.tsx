@@ -1,6 +1,7 @@
+import { MOD_SITES, modOrigin, type ModSite } from '../../shared/web-mods';
 import { useEffect, useRef, useState } from 'react';
 import { Download, ExternalLink, Library, Search, Star, X } from 'lucide-react';
-import type { ModProject, ModVersion, ProjectKind, SourceId } from '../../shared/types';
+import type { GameDef, ModProject, ModVersion, ProjectKind, SourceId } from '../../shared/types';
 import type { ModrinthAccount } from '../../electron/core/sources/modrinth';
 import { keyOf } from '../../shared/types';
 import { fitsContext } from '../../shared/context';
@@ -16,6 +17,33 @@ const KINDS: [ProjectKind, string][] = [
   ['resourcepack', tk('Ресурспаки')],
   ['shader', tk('Шейдеры')],
 ];
+
+function BrowserImport({ profileId, def }: { profileId: string; def: GameDef }) {
+  const [site, setSite] = useState<ModSite>(def.webPages?.ModWorkshop && !def.webPages.AyakaMods ? 'ModWorkshop' : 'AyakaMods');
+  const [page, setPage] = useState('');
+  const openPlan = useUI((s) => s.openPlan);
+  const run = useUI((s) => s.run);
+  const home = def.webPages?.[site] ?? MOD_SITES[site];
+  const origin = modOrigin(site, page.trim() || home);
+  return (
+    <details className="card card-pad" open={def.sources.every(source => source === 'local') || undefined} style={{ marginBottom: 12 }}>
+      <summary>AyakaMods · ModWorkshop · mod.io</summary>
+      <p>{t('Скачайте архив на сайте. Ссылку на страницу мода можно сохранить вместе с ним.')}</p>
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <select className="select" aria-label={t('Источник')} value={site} onChange={e => { setSite(e.target.value as ModSite); setPage(''); }}>
+          {Object.keys(MOD_SITES).map(name => <option key={name}>{name}</option>)}
+        </select>
+        <input className="input grow" type="url" placeholder={home} aria-label={t('Страница мода')} value={page} onChange={e => setPage(e.target.value)} />
+        <button className="btn" disabled={!origin} onClick={() => origin && void bridge.openExternal(origin.page)}><ExternalLink size={14} /> {site}</button>
+        <button className="btn" disabled={!origin} onClick={() => void run(async () => {
+          const files = await bridge.dialog('files');
+          if (files?.length && origin) await openPlan(t('Локальный мод'), () => api.importLocal(profileId, files, origin));
+        })}>{t('Выбрать архив')}</button>
+      </div>
+      {!origin && <p role="alert">{t('Проверьте адрес страницы мода.')}</p>}
+    </details>
+  );
+}
 
 export function Discover() {
   const { profile, def } = useActive();
@@ -79,7 +107,7 @@ export function Discover() {
   }, [source]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = async (offset: number) => {
-    if (!profile) return;
+    if (!profile || !sources.includes(source)) return;
     const my = ++seq.current;
     setLoading(true);
     setError(null);
@@ -116,6 +144,7 @@ export function Discover() {
   }, [source, text, kind, compatible, list, cfReady, profile?.id, profile?.context.gameVersion, profile?.context.loader]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!profile || !def) return null;
+  if (!sources.length) return <div className="screen-scroll"><BrowserImport key={profile.id} profileId={profile.id} def={def} /></div>;
   const installed = (p: ModProject) => !!profile.mods[keyOf(p.ref)];
   const installAll = () => {
     const todo = hits.filter((p) => !installed(p) && p.kind !== 'modpack');
@@ -147,7 +176,7 @@ export function Discover() {
             <Search size={15} />
             <input
               className="input"
-              placeholder={source === 'github' ? t('Поиск или владелец/репозиторий') : t('Поиск на {0}', SOURCE_LABEL[source])}
+              placeholder={source === 'nexus' ? t('Название или ссылка на мод Nexus') : source === 'github' ? t('Поиск или владелец/репозиторий') : t('Поиск на {0}', SOURCE_LABEL[source])}
               value={text}
               onChange={(e) => setText(e.target.value)}
               aria-label={t("Поиск модов")}
@@ -188,6 +217,7 @@ export function Discover() {
         </div>
 
         <div className="screen-scroll">
+          <BrowserImport key={profile.id} profileId={profile.id} def={def} />
           {source === 'curseforge' && cfReady === false ? (
             <Empty
               title={t('CurseForge пока не подключён')}

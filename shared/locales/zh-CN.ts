@@ -3,6 +3,14 @@
 import type { Dict } from '../i18n';
 
 const d: Dict = {
+  kkal520: "模组名称或 Nexus 模组链接",
+  kogju10: "请从网站下载压缩包。你也可以一并保存模组页面的链接。",
+  klbelel: "模组页面",
+  k10uxcw6: "选择压缩包",
+  k1yrbenv: "请检查模组页面的地址。",
+  k5ge5eg: "模组“{0}”和“{1}”的 SMAPI UniqueID 相同（{2}）。请只启用其中一个。",
+  k4073mw: "请选择游戏文件夹。安装时请使用模组作者指定的路径。你可以在设置中选择游戏的可执行文件。",
+  k1m0uw0g: "请输入游戏目录内的文件夹。",
   k1p2ha27: "兼容性检查已通过",
   k1pr527m: "有警告",
   k1uk6axo: "游戏日志尚未确认使用此配置启动过游戏。",
@@ -953,9 +961,9 @@ const d: Dict = {
   k1nzjm80: "个合集",
   k1dnoh: "个快照",
   k1i9qx5t: "按名称查找游戏",
-  k1fkz6ig: "列表中没有这款游戏。Lattice 支持为 Minecraft、Skyrim SE、Fallout 4、Cyberpunk 2077、Stardew Valley 以及 Thunderstore 目录中基于 BepInEx 的游戏安装模组。",
+  k1o8dk1k: "试试其他游戏名称。",
   knqka7h: "仅显示前 {0} 个。请输入更完整的名称。",
-  k1ntqh8w: "另有 {0}基于 BepInEx，来自 Thunderstore 目录——输入名称即可查找。",
+  k3xokvv: "目录中还有 {0}。输入游戏名称即可搜索。",
   k1fsr6kn: "款游戏",
   kyucaf8: "GitHub 不是模组目录：任何人都可以发布仓库，星标也可以刷。有人把窃取密码的程序伪装成模组和外挂在那里传播。只安装你了解的项目：由模组作者本人或其 Modrinth、Nexus、Thunderstore 页面给出链接的项目。",
 };

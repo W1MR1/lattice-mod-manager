@@ -3,6 +3,14 @@
 import type { Dict } from '../i18n';
 
 const d: Dict = {
+  kkal520: "Nombre o enlace del mod en Nexus",
+  kogju10: "Descarga el archivo desde el sitio. Puedes guardar también el enlace a la página del mod.",
+  klbelel: "Página del mod",
+  k10uxcw6: "Elegir archivo",
+  k1yrbenv: "Comprueba la dirección de la página del mod.",
+  k5ge5eg: "Los mods «{0}» y «{1}» tienen el mismo UniqueID de SMAPI ({2}). Activa solo una copia.",
+  k4073mw: "Elige la carpeta del juego. Al instalar, usa la ruta indicada por el autor del mod. Puedes elegir el ejecutable del juego en los ajustes.",
+  k1m0uw0g: "Indica una carpeta dentro del directorio del juego.",
   k1p2ha27: "Comprobación de compatibilidad superada",
   k1pr527m: "Hay advertencias",
   k1uk6axo: "El registro del juego aún no confirma un inicio con este perfil.",
@@ -953,9 +961,9 @@ const d: Dict = {
   k1nzjm80: "colección|colecciones",
   k1dnoh: "instantánea|instantáneas",
   k1i9qx5t: "Buscar un juego por nombre",
-  k1fkz6ig: "Ese juego no está en la lista. Lattice instala mods para Minecraft, Skyrim SE, Fallout 4, Cyberpunk 2077, Stardew Valley y los juegos con BepInEx del catálogo de Thunderstore.",
+  k1o8dk1k: "Prueba con otro nombre de juego.",
   knqka7h: "Se muestran los primeros {0}. Escribe más del nombre.",
-  k1ntqh8w: "Y {0} más con BepInEx del catálogo de Thunderstore: empieza a escribir un nombre.",
+  k3xokvv: "Hay {0} más en el catálogo. Escribe el nombre de un juego.",
   k1fsr6kn: "juego|juegos",
   kyucaf8: "GitHub no es un catálogo de mods: cualquiera puede publicar un repositorio y las estrellas se falsean. Allí se difunden programas que roban contraseñas disfrazados de mods y trucos. Instala lo que conoces: proyectos enlazados por el propio autor del mod o por su página en Modrinth, Nexus o Thunderstore.",
 };
